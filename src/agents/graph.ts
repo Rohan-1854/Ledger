@@ -1,0 +1,343 @@
+﻿import { StateGraph, Annotation, END, START } from "@langchain/langgraph";
+import { askLLM, tavilyClient } from "@/lib/clients";
+import { getFinancials } from "@/lib/financials";
+import { getFilings } from "@/lib/filings";
+
+// ---------- State Definition ----------
+const LedgerAnnotation = Annotation.Root({
+  companyName: Annotation<string>,
+  ticker: Annotation<string | undefined>,
+
+  newsResults: Annotation<{ title: string; url: string; content: string }[]>({
+    reducer: (_, next) => next,
+    default: () => [],
+  }),
+  financialData: Annotation<any>({ reducer: (_, next) => next, default: () => null }),
+  filingsData: Annotation<{ title: string; url: string; snippet: string }[]>({
+    reducer: (_, next) => next,
+    default: () => [],
+  }),
+
+  factSheet: Annotation<{ id: string; statement: string; source: string }[]>({
+    reducer: (_, next) => next,
+    default: () => [],
+  }),
+
+  bullCase: Annotation<string>({ reducer: (_, next) => next, default: () => "" }),
+  bearCase: Annotation<string>({ reducer: (_, next) => next, default: () => "" }),
+  riskFlags: Annotation<string[]>({ reducer: (_, next) => next, default: () => [] }),
+  macroContext: Annotation<string>({ reducer: (_, next) => next, default: () => "" }),
+
+  needsMoreResearch: Annotation<boolean>({ reducer: (_, next) => next, default: () => false }),
+  researchLoopCount: Annotation<number>({ reducer: (_, next) => next, default: () => 0 }),
+
+  decision: Annotation<"INVEST" | "PASS" | "WATCH" | null>({
+    reducer: (_, next) => next,
+    default: () => null,
+  }),
+  confidence: Annotation<number>({ reducer: (_, next) => next, default: () => 0 }),
+  thesis: Annotation<string>({ reducer: (_, next) => next, default: () => "" }),
+  catalysts: Annotation<string[]>({ reducer: (_, next) => next, default: () => [] }),
+  sources: Annotation<{ title: string; url: string }[]>({
+    reducer: (_, next) => next,
+    default: () => [],
+  }),
+});
+
+type State = typeof LedgerAnnotation.State;
+
+// ---------- Node 1: Data Collector ----------
+async function dataCollector(state: State) {
+  const query = state.needsMoreResearch
+    ? `${state.companyName} latest earnings risks controversy 2026`
+    : `${state.companyName} investment overview news`;
+
+  const [newsRes, financials, filings] = await Promise.all([
+    tavilyClient.search(query, { max_results: 6, include_raw_content: false }),
+    state.ticker ? getFinancials(state.ticker) : Promise.resolve(null),
+    getFilings(state.companyName),
+  ]);
+
+  const newsResults = (newsRes?.results ?? []).map((r: any) => ({
+    title: r.title,
+    url: r.url,
+    content: r.content?.slice(0, 500) ?? "",
+  }));
+
+  return {
+    newsResults: dedupeByUrl([...state.newsResults, ...newsResults]),
+    financialData: financials ?? state.financialData,
+    filingsData: dedupeByUrl([...state.filingsData, ...filings]),
+    needsMoreResearch: false,
+  };
+}
+
+// ---------- Node 2: Fact Extractor ----------
+// Numeric facts come straight from FMP data in code (zero LLM involvement, cannot be hallucinated).
+// Qualitative facts are extracted by the LLM but must be traceable to a specific news source.
+async function factExtractor(state: State) {
+  const facts: { id: string; statement: string; source: string }[] = [];
+  let counter = 1;
+
+  const fd = state.financialData;
+  if (fd?.profile) {
+    facts.push({ id: `F${counter++}`, statement: `Market cap: $${formatNumber(fd.profile.marketCap)}`, source: "FMP financial data" });
+    facts.push({ id: `F${counter++}`, statement: `Stock price: $${fd.profile.price} (52-week range: ${fd.profile.range})`, source: "FMP financial data" });
+    facts.push({ id: `F${counter++}`, statement: `Beta (volatility vs market): ${fd.profile.beta}`, source: "FMP financial data" });
+    facts.push({ id: `F${counter++}`, statement: `Sector: ${fd.profile.sector}, Industry: ${fd.profile.industry}`, source: "FMP financial data" });
+  }
+  if (fd?.ratios) {
+    facts.push({ id: `F${counter++}`, statement: `P/E ratio (TTM): ${fd.ratios.priceToEarningsRatioTTM?.toFixed(1)}x`, source: "FMP financial data" });
+    facts.push({ id: `F${counter++}`, statement: `Net profit margin (TTM): ${(fd.ratios.netProfitMarginTTM * 100).toFixed(1)}%`, source: "FMP financial data" });
+    facts.push({ id: `F${counter++}`, statement: `Debt-to-equity ratio (TTM): ${fd.ratios.debtToEquityRatioTTM?.toFixed(2)}`, source: "FMP financial data" });
+    facts.push({ id: `F${counter++}`, statement: `Current ratio (TTM): ${fd.ratios.currentRatioTTM?.toFixed(2)}`, source: "FMP financial data" });
+  }
+  if (fd?.growth) {
+    facts.push({ id: `F${counter++}`, statement: `Revenue growth (YoY): ${(fd.growth.revenueGrowth * 100).toFixed(1)}%`, source: "FMP financial data" });
+    facts.push({ id: `F${counter++}`, statement: `Net income growth (YoY): ${(fd.growth.netIncomeGrowth * 100).toFixed(1)}%`, source: "FMP financial data" });
+    facts.push({ id: `F${counter++}`, statement: `Free cash flow growth (YoY): ${(fd.growth.freeCashFlowGrowth * 100).toFixed(1)}%`, source: "FMP financial data" });
+  }
+
+  if (!fd?.profile) {
+    facts.push({ id: `F${counter++}`, statement: "No verified financial data available (private company or ticker not found).", source: "System note" });
+  }
+
+  const newsForExtraction = state.newsResults
+    .slice(0, 6)
+    .map((n, i) => `[${i}] ${n.title}: ${n.content}`)
+    .join("\n");
+
+  const raw = await askLLM({
+    system: `Extract up to 6 concrete, verifiable factual claims from the news snippets below.
+Respond ONLY in JSON: { "facts": [{ "statement": string, "sourceIndex": number }] }
+Each "statement" must be a short, neutral factual claim (not an opinion). 
+"sourceIndex" must match the [N] index of the news item it came from.
+Do NOT invent facts not present in the text. Do NOT include opinions or predictions, only stated facts.`,
+    user: newsForExtraction || "No news available.",
+    jsonMode: true,
+    temperature: 0.1,
+  });
+
+  const parsed = safeJsonParse<{ facts: { statement: string; sourceIndex: number }[] }>(raw, { facts: [] });
+
+  for (const f of parsed.facts ?? []) {
+    const sourceItem = state.newsResults[f.sourceIndex];
+    if (sourceItem) {
+      facts.push({ id: `F${counter++}`, statement: f.statement, source: sourceItem.title });
+    }
+  }
+
+  return { factSheet: facts };
+}
+
+// ---------- Node 3: Bull Agent ----------
+async function bullAgent(state: State) {
+  const factSheetText = formatFactSheet(state.factSheet);
+  const output = await askLLM({
+    system: `You are an aggressive but rigorous bull-case equity analyst on an investment committee.
+Build the STRONGEST possible case FOR investing, using ONLY the numbered Fact Sheet provided below.
+Every claim you make MUST cite a fact ID in brackets, e.g. "Revenue grew 16% [F3]."
+Do NOT introduce any number, statistic, or claim that is not in the Fact Sheet.
+Do not mention risks. Keep it to 150-200 words.`,
+    user: `Company: ${state.companyName}\n\nFact Sheet:\n${factSheetText}`,
+    temperature: 0.4,
+  });
+  return { bullCase: output };
+}
+
+// ---------- Node 4: Bear Agent ----------
+async function bearAgent(state: State) {
+  const factSheetText = formatFactSheet(state.factSheet);
+  const output = await askLLM({
+    system: `You are a skeptical, adversarial short-seller analyst on an investment committee.
+Build the STRONGEST possible case AGAINST investing, using ONLY the numbered Fact Sheet provided below.
+Every claim you make MUST cite a fact ID in brackets, e.g. "P/E of 338x [F5] signals overvaluation."
+Do NOT introduce any number, statistic, or claim that is not in the Fact Sheet.
+Do not mention positives. Keep it to 150-200 words.`,
+    user: `Company: ${state.companyName}\n\nFact Sheet:\n${factSheetText}`,
+    temperature: 0.4,
+  });
+  return { bearCase: output };
+}
+
+// ---------- Node 5: Risk Officer ----------
+async function riskOfficer(state: State) {
+  const bullCitationRatio = citationCoverage(state.bullCase);
+  const bearCitationRatio = citationCoverage(state.bearCase);
+
+  const raw = await askLLM({
+    system: `You are the Risk & Compliance Officer on an investment committee. Review the research quality below.
+Respond ONLY in JSON: { "flags": string[], "dataIsThin": boolean }.
+"flags" = specific weaknesses, gaps, or red flags in the data or arguments (max 4, short phrases).
+"dataIsThin" = true ONLY if research is genuinely insufficient (e.g. no financials AND no recent news) to make a real decision.`,
+    user: `Company: ${state.companyName}\n\nFact Sheet:\n${formatFactSheet(state.factSheet)}\n\nBull case:\n${state.bullCase}\n\nBear case:\n${state.bearCase}`,
+    jsonMode: true,
+    temperature: 0.2,
+  });
+
+  const parsed = safeJsonParse(raw, { flags: [] as string[], dataIsThin: false });
+  const flags = [...(parsed.flags ?? [])];
+
+  if (bullCitationRatio < 0.5) flags.push("Bull case has weak fact-sheet citation coverage");
+  if (bearCitationRatio < 0.5) flags.push("Bear case has weak fact-sheet citation coverage");
+
+  return {
+    riskFlags: flags,
+    needsMoreResearch: !!parsed.dataIsThin && state.researchLoopCount < 2,
+    researchLoopCount: state.researchLoopCount + 1,
+  };
+}
+
+// ---------- Node 6: Macro Strategist ----------
+async function macroStrategist(state: State) {
+  const output = await askLLM({
+    system: `You are a macro strategist on an investment committee. In 2-3 sentences, add sector-level
+or macroeconomic context relevant to this company's industry (rates, regulation, sector trends, competitive landscape)
+that the bull/bear analysts wouldn't have considered in isolation. This is general context, not required to cite fact IDs.`,
+    user: `Company: ${state.companyName}\n\nBull case:\n${state.bullCase}\n\nBear case:\n${state.bearCase}`,
+    temperature: 0.4,
+  });
+  return { macroContext: output };
+}
+
+// ---------- Node 7: CIO Synthesis ----------
+async function cio(state: State) {
+  const dataCompleteness = computeDataCompleteness(state);
+
+  const raw = await askLLM({
+    system: `You are the Chief Investment Officer making the final call. Weigh the bull case, bear case,
+risk flags, and macro context. Respond ONLY in JSON with this exact shape:
+{
+  "decision": "INVEST" | "PASS" | "WATCH",
+  "thesis": string (3-4 sentences, your own synthesized reasoning, citing fact IDs like [F2] where relevant),
+  "catalysts": string[] (max 3, specific near-term events/triggers that would move this decision)
+}
+Do not include a confidence number, it will be computed separately.`,
+    user: `Company: ${state.companyName}
+
+Fact Sheet:
+${formatFactSheet(state.factSheet)}
+
+Bull case:
+${state.bullCase}
+
+Bear case:
+${state.bearCase}
+
+Risk flags:
+${state.riskFlags.join(", ") || "None identified"}
+
+Macro context:
+${state.macroContext}`,
+    jsonMode: true,
+    temperature: 0.3,
+  });
+
+  const parsed = safeJsonParse(raw, {
+    decision: "WATCH" as const,
+    thesis: "Insufficient data to reach a confident synthesis.",
+    catalysts: [] as string[],
+  });
+
+  const confidence = computeConfidence(dataCompleteness, state.riskFlags.length);
+
+  const sources = dedupeByUrl([
+    ...state.newsResults.map((n) => ({ title: n.title, url: n.url })),
+    ...state.filingsData.map((f) => ({ title: f.title, url: f.url })),
+  ]);
+
+  return {
+    decision: parsed.decision,
+    confidence,
+    thesis: parsed.thesis,
+    catalysts: parsed.catalysts,
+    sources,
+  };
+}
+
+// ---------- Helpers ----------
+function formatFactSheet(facts: { id: string; statement: string; source: string }[]): string {
+  if (!facts.length) return "No facts available.";
+  return facts.map((f) => `[${f.id}] ${f.statement} (source: ${f.source})`).join("\n");
+}
+
+function citationCoverage(text: string): number {
+  if (!text) return 0;
+  // Split only on sentence-ending punctuation followed by whitespace + a capital letter,
+  // so decimal numbers like "4.0%" or "338.8x" don't get mistaken for sentence boundaries.
+  const sentences = text.split(/(?<=[.!?])\s+(?=[A-Z])/).filter((s) => s.trim().length > 10);
+  if (sentences.length === 0) return 1;
+  const citedSentences = sentences.filter((s) => /\[F\d+\]/.test(s));
+  return citedSentences.length / sentences.length;
+}
+function computeDataCompleteness(state: State): number {
+  let score = 0;
+  if (state.financialData?.profile) score += 0.4;
+  if (state.financialData?.ratios) score += 0.2;
+  if (state.newsResults.length >= 4) score += 0.25;
+  if (state.filingsData.length >= 1) score += 0.15;
+  return Math.min(score, 1);
+}
+
+function computeConfidence(dataCompleteness: number, riskFlagCount: number): number {
+  const base = 50 + dataCompleteness * 35;
+  const penalty = Math.min(riskFlagCount * 4, 25);
+  return Math.round(Math.max(30, Math.min(95, base - penalty)));
+}
+
+function formatNumber(n: number): string {
+  if (!n) return "N/A";
+  if (n >= 1e12) return (n / 1e12).toFixed(2) + "T";
+  if (n >= 1e9) return (n / 1e9).toFixed(2) + "B";
+  if (n >= 1e6) return (n / 1e6).toFixed(2) + "M";
+  return n.toString();
+}
+
+function dedupeByUrl<T extends { url: string }>(items: T[]): T[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    if (seen.has(item.url)) return false;
+    seen.add(item.url);
+    return true;
+  });
+}
+
+function safeJsonParse<T>(raw: string, fallback: T): T {
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+// ---------- Conditional Edge ----------
+function routeAfterRiskOfficer(state: State): "dataCollector" | "macroStrategist" {
+  return state.needsMoreResearch ? "dataCollector" : "macroStrategist";
+}
+
+// ---------- Build the Graph ----------
+export function buildLedgerGraph() {
+  const graph = new StateGraph(LedgerAnnotation)
+    .addNode("dataCollector", dataCollector)
+    .addNode("factExtractor", factExtractor)
+    .addNode("bullAgent", bullAgent)
+    .addNode("bearAgent", bearAgent)
+    .addNode("riskOfficer", riskOfficer)
+    .addNode("macroStrategist", macroStrategist)
+    .addNode("cio", cio)
+
+    .addEdge(START, "dataCollector")
+    .addEdge("dataCollector", "factExtractor")
+    .addEdge("factExtractor", "bullAgent")
+    .addEdge("factExtractor", "bearAgent")
+    .addEdge("bullAgent", "riskOfficer")
+    .addEdge("bearAgent", "riskOfficer")
+    .addConditionalEdges("riskOfficer", routeAfterRiskOfficer, {
+      dataCollector: "dataCollector",
+      macroStrategist: "macroStrategist",
+    })
+    .addEdge("macroStrategist", "cio")
+    .addEdge("cio", END);
+
+  return graph.compile();
+}

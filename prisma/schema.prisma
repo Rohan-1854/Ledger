@@ -1,0 +1,30 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+model InvestmentDecision {
+  id          String   @id @default(cuid())
+  companyName String
+  ticker      String?
+
+  decision    String   // "INVEST" | "PASS" | "WATCH"
+  confidence  Int      // 0-100
+
+  thesis      String   // CIO's final synthesized reasoning
+  bullCase    String   // Bull agent's argument
+  bearCase    String   // Bear agent's argument
+  riskFlags   String   // JSON-stringified array of risk officer's flags
+  catalysts   String   // JSON-stringified array of top catalysts
+  sources     String   // JSON-stringified array of {title, url} used as evidence
+
+  createdAt   DateTime @default(now())
+}
