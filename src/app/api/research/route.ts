@@ -52,25 +52,31 @@ export async function POST(req: Request) {
 
         // Persist the final decision to the DB
         if (finalState?.decision) {
-          const saved = await prisma.investmentDecision.create({
-            data: {
-              companyName,
-              ticker: ticker || null,
-              decision: finalState.decision,
-              confidence: finalState.confidence,
-              thesis: finalState.thesis,
-              bullCase: finalState.bullCase,
-              bearCase: finalState.bearCase,
-              riskFlags: JSON.stringify(finalState.riskFlags ?? []),
-              catalysts: JSON.stringify(finalState.catalysts ?? []),
-              sources: JSON.stringify(finalState.sources ?? []),
-            },
-          });
+  let savedId: string | null = null;
+  try {
+    const saved = await prisma.investmentDecision.create({
+      data: {
+        companyName,
+        ticker: ticker || null,
+        decision: finalState.decision,
+        confidence: finalState.confidence,
+        thesis: finalState.thesis,
+        bullCase: finalState.bullCase,
+        bearCase: finalState.bearCase,
+        riskFlags: JSON.stringify(finalState.riskFlags ?? []),
+        catalysts: JSON.stringify(finalState.catalysts ?? []),
+        sources: JSON.stringify(finalState.sources ?? []),
+      },
+    });
+    savedId = saved.id;
+  } catch (dbErr) {
+    console.error("Failed to persist decision (non-fatal):", dbErr);
+  }
 
-          send("complete", { ...finalState, id: saved.id });
-        } else {
-          send("error", { message: "Graph did not produce a final decision." });
-        }
+  send("complete", { ...finalState, id: savedId });
+} else {
+  send("error", { message: "Graph did not produce a final decision." });
+}
       } catch (err: any) {
         console.error("Graph execution failed:", err);
         send("error", { message: err?.message ?? "Unknown error" });
