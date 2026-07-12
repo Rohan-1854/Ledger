@@ -3,14 +3,18 @@
 An AI agent that takes a company name, researches it in real time, and decides whether to
 INVEST, PASS, or WATCH — with fully cited, fact-grounded reasoning behind the call.
 
-## Overview
+
+\*\*Live demo:\*\* https://ledger-rho-opal.vercel.app
+
+Overview
+---
 
 Ledger simulates a real investment committee rather than a single chatbot answering a question.
 Given a company name (and optional ticker), it runs a 7-node LangGraph pipeline: a Data Collector
 gathers live news, financials, and SEC filings; a Fact Extractor turns that raw research into a
 numbered, verifiable Fact Sheet (numeric facts are computed directly from financial API data in
 code — never hallucinated by the LLM); a Bull Analyst and Bear Analyst independently argue
-opposing cases, citing fact IDs like [F5] for every claim; a Risk Officer checks citation coverage
+opposing cases, citing fact IDs like \[F5] for every claim; a Risk Officer checks citation coverage
 and flags weak arguments or thin data (looping the research back if needed, capped at 2 retries);
 a Macro Strategist adds sector context; and a Chief Investment Officer synthesizes everything into
 a final verdict with a computed (not guessed) confidence score. Every past verdict is persisted to
@@ -21,26 +25,23 @@ a database and shown in a Track Record dashboard.
 Prerequisites: Node.js 18+, npm.
 
 1. Clone/unzip the project and install dependencies:
-   npm install
-
+npm install
 2. Copy .env.example to .env.local and fill in your API keys:
-   - GROQ_API_KEY        — free at https://console.groq.com
-   - TAVILY_API_KEY      — free tier at https://tavily.com (1,000 searches/month)
-   - FMP_API_KEY         — free tier at https://financialmodelingprep.com
-   - DATABASE_URL        — leave as file:./dev.db for local SQLite
 
+   * GROQ\_API\_KEY        — free at https://console.groq.com
+   * TAVILY\_API\_KEY      — free tier at https://tavily.com (1,000 searches/month)
+   * FMP\_API\_KEY         — free tier at https://financialmodelingprep.com
+   * DATABASE\_URL        — leave as file:./dev.db for local SQLite
 3. Set up the local database:
-   npx prisma migrate dev --name init
-   npx prisma generate
-
+npx prisma migrate dev --name init
+npx prisma generate
 4. Run the dev server:
-   npm run dev --webpack
-   (--webpack is used instead of Turbopack due to a known Windows-specific Turbopack + Tailwind v4
-   bug that breaks glob resolution; Webpack avoids it entirely with no functional downside at this
-   project size.)
-
+npm run dev --webpack
+(--webpack is used instead of Turbopack due to a known Windows-specific Turbopack + Tailwind v4
+bug that breaks glob resolution; Webpack avoids it entirely with no functional downside at this
+project size.)
 5. Open http://localhost:3000, enter a company name (and optionally a ticker for public
-   companies), and click "Run research."
+companies), and click "Run research."
 
 ## How it works
 
@@ -50,55 +51,55 @@ and SEC EDGAR's full-text search API for filings. Results stream to the browser 
 Events so the UI updates node-by-node instead of waiting for the whole pipeline to finish.
 
 Pipeline (see src/agents/graph.ts):
-  dataCollector -> factExtractor -> [bullAgent, bearAgent] (parallel) -> riskOfficer
-    -> (loop back to dataCollector if data is thin, max 2 retries)
-    -> macroStrategist -> cio -> persisted to SQLite via Prisma
+dataCollector -> factExtractor -> \[bullAgent, bearAgent] (parallel) -> riskOfficer
+-> (loop back to dataCollector if data is thin, max 2 retries)
+-> macroStrategist -> cio -> persisted to SQLite via Prisma
 
 Frontend: a live React Flow diagram (src/components/graph/ResearchFloor.tsx) visualizes the
 pipeline as it runs, and a "Case File" component (src/components/memo/CaseFile.tsx) presents the
 verdict as a progressively-declassified document — each section starts redacted and reveals itself
 as that agent finishes, with the final decision landing as a rubber-stamp badge.
 
-## Key decisions & trade-offs
+## Key decisions \& trade-offs
 
-- Adversarial Bull/Bear agents are kept fully independent (neither sees the other's output) to get
-  a purer adversarial signal, rather than letting Bear directly rebut Bull's specific points.
-- Fact grounding: numeric facts (P/E, market cap, growth rates) are computed directly in code from
-  the FMP API response, never passed through the LLM — this was the single highest-value change
-  for trustworthiness, since it guarantees those numbers can't be hallucinated. Qualitative facts
-  are LLM-extracted but must cite which news article they came from.
-- Confidence is computed, not LLM-guessed: it's a function of data completeness (do we have real
-  financials? enough news? filings?) minus a penalty per risk flag raised. This was a deliberate
-  choice to make the confidence score mean something concrete rather than being LLM vibes.
-- The Risk Officer runs one fully deterministic (non-LLM) check — counting what fraction of Bull/
-  Bear sentences actually contain a fact citation via regex — as a cheap, reliable trust signal
-  that doesn't depend on the LLM grading itself.
-- SQLite was chosen for simplicity within the 7-day window; it does not persist on serverless
-  hosts like Vercel between deployments (documented under "What I'd improve").
-- Left out: user accounts/multi-tenancy (single-user tool by design), PDF export (planned but not
-  completed in the time available), and embedded database replication for production persistence.
+* Adversarial Bull/Bear agents are kept fully independent (neither sees the other's output) to get
+a purer adversarial signal, rather than letting Bear directly rebut Bull's specific points.
+* Fact grounding: numeric facts (P/E, market cap, growth rates) are computed directly in code from
+the FMP API response, never passed through the LLM — this was the single highest-value change
+for trustworthiness, since it guarantees those numbers can't be hallucinated. Qualitative facts
+are LLM-extracted but must cite which news article they came from.
+* Confidence is computed, not LLM-guessed: it's a function of data completeness (do we have real
+financials? enough news? filings?) minus a penalty per risk flag raised. This was a deliberate
+choice to make the confidence score mean something concrete rather than being LLM vibes.
+* The Risk Officer runs one fully deterministic (non-LLM) check — counting what fraction of Bull/
+Bear sentences actually contain a fact citation via regex — as a cheap, reliable trust signal
+that doesn't depend on the LLM grading itself.
+* SQLite was chosen for simplicity within the 7-day window; it does not persist on serverless
+hosts like Vercel between deployments (documented under "What I'd improve").
+* Left out: user accounts/multi-tenancy (single-user tool by design), PDF export (planned but not
+completed in the time available), and embedded database replication for production persistence.
 
 ## Example runs
 
-**Tesla (TSLA)** — WATCH, 69% confidence. Bull case cited free cash flow growth of 73.7% [F11] and
-a healthy current ratio of 2.04 [F8]; Bear case cited a P/E of 338.8x [F5] and net income down
-46.8% YoY [F10]. Risk Officer flagged overvaluation and high volatility (beta 1.802). Full run
+**Tesla (TSLA)** — WATCH, 69% confidence. Bull case cited free cash flow growth of 73.7% \[F11] and
+a healthy current ratio of 2.04 \[F8]; Bear case cited a P/E of 338.8x \[F5] and net income down
+46.8% YoY \[F10]. Risk Officer flagged overvaluation and high volatility (beta 1.802). Full run
 available in the chat transcript / terminal logs included with this submission.
 
-**Palantir (PLTR)** — WATCH, 69% confidence. Bull case cited 56.2% YoY revenue growth [F9] and a
-43.7% net profit margin [F6]; Bear case cited a P/E of 132.1x [F5] and high beta volatility (1.562)
-[F3]. Catalysts flagged: Q2 2026 earnings, resolution of a London police contract dispute.
+**Palantir (PLTR)** — WATCH, 69% confidence. Bull case cited 56.2% YoY revenue growth \[F9] and a
+43.7% net profit margin \[F6]; Bear case cited a P/E of 132.1x \[F5] and high beta volatility (1.562)
+\[F3]. Catalysts flagged: Q2 2026 earnings, resolution of a London police contract dispute.
 
 ## What I would improve with more time
 
-- Swap SQLite for Turso (hosted, libSQL-compatible) so the Track Record dashboard persists across
-  serverless deployments on Vercel.
-- Add PDF export of a completed Case File.
-- Let the Risk Officer's citation check also verify that a cited fact ID actually exists in the
-  Fact Sheet (currently it only checks presence of a [F#]-shaped token, not that the ID resolves).
-- Add a "Challenge the verdict" interaction where a user can push back and have the CIO re-open
-  debate with that objection injected.
-- Cache/dedupe identical company requests within a short window to reduce redundant API calls.
+* Swap SQLite for Turso (hosted, libSQL-compatible) so the Track Record dashboard persists across
+serverless deployments on Vercel.
+* Add PDF export of a completed Case File.
+* Let the Risk Officer's citation check also verify that a cited fact ID actually exists in the
+Fact Sheet (currently it only checks presence of a \[F#]-shaped token, not that the ID resolves).
+* Add a "Challenge the verdict" interaction where a user can push back and have the CIO re-open
+debate with that objection injected.
+* Cache/dedupe identical company requests within a short window to reduce redundant API calls.
 
 ## AI usage disclosure
 
@@ -106,3 +107,4 @@ This project was built in close collaboration with Claude (Anthropic), used thro
 architecture design, debugging (including a Windows Turbopack/Tailwind bug and several Prisma 7
 driver-adapter API changes), and iterative code review. Full chat transcript included per the
 assignment's bonus criteria, where applicable.
+
