@@ -4,10 +4,13 @@ An AI agent that takes a company name, researches it in real time, and decides w
 INVEST, PASS, or WATCH — with fully cited, fact-grounded reasoning behind the call.
 
 
+
 \*\*Live demo:\*\* https://ledger-rho-opal.vercel.app
 
-Overview
----
+\*\*GitHub repo:\*\* https://github.com/Rohan-1854/Ledger
+
+
+## Overview
 
 Ledger simulates a real investment committee rather than a single chatbot answering a question.
 Given a company name (and optional ticker), it runs a 7-node LangGraph pipeline: a Data Collector
