@@ -1,88 +1,22 @@
-﻿"use client";
+"use client";
 
-import { useEffect, useState } from "react";
-
-type Fact = { id: string; statement: string; source: string };
+import { useState } from "react";
+import { CitedText, Reveal, RedactionBars, STAMP_META, factMapFrom, hashCode, type Fact } from "./shared";
+import ChallengeThread from "./ChallengeThread";
+import { downloadCaseFilePDF } from "@/lib/pdf/CaseFilePDF";
+import type { NodeOutputs, Verdict } from "@/components/graph/pipeline";
 
 type Props = {
   companyName: string;
-  nodeOutputs: Record<string, any>;
-  finalDecision: any | null;
+  ticker?: string;
+  nodeOutputs: NodeOutputs;
+  finalDecision: Verdict | null;
 };
 
-const STAMP_META: Record<string, { color: string; label: string }> = {
-  INVEST: { color: "var(--ledger-invest)", label: "INVEST" },
-  PASS: { color: "var(--ledger-pass)", label: "PASS" },
-  WATCH: { color: "var(--ledger-watch)", label: "WATCH" },
-};
-
-function RedactionBars({ widths }: { widths: number[] }) {
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      {widths.map((w, i) => (
-        <div
-          key={i}
-          style={{
-            height: 12,
-            width: `${w}%`,
-            background: "var(--ledger-text)",
-            borderRadius: 2,
-            opacity: 0.85,
-          }}
-        />
-      ))}
-    </div>
-  );
-}
-
-function Reveal({ show, children }: { show: boolean; children: React.ReactNode }) {
-  const [mounted, setMounted] = useState(show);
-  useEffect(() => {
-    if (show) setMounted(true);
-  }, [show]);
-  return (
-    <div style={{ opacity: mounted && show ? 1 : 0, transition: "opacity 0.7s ease", minHeight: mounted ? undefined : 0 }}>
-      {mounted ? children : null}
-    </div>
-  );
-}
-
-function CitedText({ text, factMap }: { text: string; factMap: Record<string, Fact> }) {
-  const parts = text.split(/(\[F\d+\])/g);
-  return (
-    <>
-      {parts.map((part, i) => {
-        const match = part.match(/^\[(F\d+)\]$/);
-        if (match) {
-          const fact = factMap[match[1]];
-          return (
-            <span
-              key={i}
-              title={fact ? `${fact.statement} (source: ${fact.source})` : "Fact not found"}
-              className="font-mono-data"
-              style={{
-                fontSize: 11,
-                padding: "1px 5px",
-                borderRadius: 3,
-                border: "1px solid var(--ledger-text-muted)",
-                color: "var(--ledger-text-muted)",
-                cursor: "help",
-              }}
-            >
-              {match[1]}
-            </span>
-          );
-        }
-        return <span key={i}>{part}</span>;
-      })}
-    </>
-  );
-}
-
-export default function CaseFile({ companyName, nodeOutputs, finalDecision }: Props) {
+export default function CaseFile({ companyName, ticker, nodeOutputs, finalDecision }: Props) {
+  const [exporting, setExporting] = useState(false);
   const factSheet: Fact[] = nodeOutputs.factExtractor?.factSheet ?? [];
-  const factMap: Record<string, Fact> = {};
-  factSheet.forEach((f) => (factMap[f.id] = f));
+  const factMap = factMapFrom(factSheet);
 
   const bullText = nodeOutputs.bullAgent?.bullCase as string | undefined;
   const bearText = nodeOutputs.bearAgent?.bearCase as string | undefined;
@@ -90,6 +24,29 @@ export default function CaseFile({ companyName, nodeOutputs, finalDecision }: Pr
   const stamp = finalDecision ? STAMP_META[finalDecision.decision] ?? STAMP_META.WATCH : null;
 
   const entryNumber = String(Math.abs(hashCode(companyName)) % 9000 + 1000);
+
+  const handleExport = async () => {
+    if (!finalDecision || exporting) return;
+    setExporting(true);
+    try {
+      await downloadCaseFilePDF({
+        companyName,
+        ticker,
+        decision: finalDecision.decision,
+        confidence: finalDecision.confidence,
+        thesis: finalDecision.thesis,
+        bullCase: bullText ?? "",
+        bearCase: bearText ?? "",
+        riskFlags: riskFlags ?? [],
+        catalysts: finalDecision.catalysts ?? [],
+        factSheet,
+        sources: finalDecision.sources ?? [],
+        generatedAt: new Date().toLocaleDateString(),
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <div
@@ -105,23 +62,35 @@ export default function CaseFile({ companyName, nodeOutputs, finalDecision }: Pr
             {companyName}
           </p>
         </div>
-        {stamp && (
-          <div
-            style={{
-              transform: "rotate(-7deg)",
-              border: `2.5px solid ${stamp.color}`,
-              color: stamp.color,
-              fontWeight: 600,
-              fontSize: 15,
-              padding: "4px 16px",
-              borderRadius: 4,
-              letterSpacing: "0.08em",
-              fontFamily: "var(--font-plex-mono), monospace",
-            }}
-          >
-            {stamp.label}
-          </div>
-        )}
+        <div className="flex items-center gap-3">
+          {finalDecision && (
+            <button
+              onClick={handleExport}
+              disabled={exporting}
+              className="font-mono-data text-xs px-3 py-1.5 rounded-md disabled:opacity-50"
+              style={{ border: "1px solid var(--ledger-hairline)", color: "var(--ledger-text-muted)", background: "var(--ledger-bg)" }}
+            >
+              {exporting ? "Preparing…" : "Download PDF"}
+            </button>
+          )}
+          {stamp && (
+            <div
+              style={{
+                transform: "rotate(-7deg)",
+                border: `2.5px solid ${stamp.color}`,
+                color: stamp.color,
+                fontWeight: 600,
+                fontSize: 15,
+                padding: "4px 16px",
+                borderRadius: 4,
+                letterSpacing: "0.08em",
+                fontFamily: "var(--font-plex-mono), monospace",
+              }}
+            >
+              {stamp.label}
+            </div>
+          )}
+        </div>
       </div>
 
       <div style={{ marginBottom: 20 }}>
@@ -195,14 +164,14 @@ export default function CaseFile({ companyName, nodeOutputs, finalDecision }: Pr
         )}
       </div>
 
-      {finalDecision?.catalysts?.length > 0 && (
+      {(finalDecision?.catalysts?.length ?? 0) > 0 && (
         <Reveal show={true}>
           <div style={{ marginBottom: 20 }}>
             <p className="font-mono-data" style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--ledger-text-muted)", marginBottom: 8 }}>
               Catalysts to watch
             </p>
             <ul style={{ fontSize: 14, color: "var(--ledger-text)", paddingLeft: 18, margin: 0 }}>
-              {finalDecision.catalysts.map((c: string, i: number) => (
+              {finalDecision!.catalysts.map((c, i) => (
                 <li key={i} style={{ marginBottom: 4 }}>{c}</li>
               ))}
             </ul>
@@ -228,14 +197,14 @@ export default function CaseFile({ companyName, nodeOutputs, finalDecision }: Pr
         </Reveal>
       )}
 
-      {finalDecision?.sources?.length > 0 && (
+      {(finalDecision?.sources?.length ?? 0) > 0 && (
         <Reveal show={true}>
           <div>
             <p className="font-mono-data" style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--ledger-text-muted)", marginBottom: 8 }}>
               Sources
             </p>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              {finalDecision.sources.slice(0, 8).map((s: { title: string; url: string }, i: number) => {
+              {finalDecision!.sources.slice(0, 8).map((s, i) => {
                 return (
                   <a key={i} href={s.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, color: "var(--ledger-text-muted)", textDecoration: "none" }}>
                     {s.title}
@@ -246,15 +215,12 @@ export default function CaseFile({ companyName, nodeOutputs, finalDecision }: Pr
           </div>
         </Reveal>
       )}
+
+      {finalDecision && (
+        <Reveal show={true}>
+          <ChallengeThread decisionId={finalDecision.id ?? null} factMap={factMap} />
+        </Reveal>
+      )}
     </div>
   );
-}
-
-function hashCode(str: string): number {
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = (hash << 5) - hash + str.charCodeAt(i);
-    hash |= 0;
-  }
-  return hash;
 }

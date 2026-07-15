@@ -1,129 +1,133 @@
-﻿"use client";
+"use client";
 
-type Fact = { id: string; statement: string; source: string };
+import { useState } from "react";
+import { CitedText, STAMP_META, factMapFrom, type Fact } from "./shared";
+import ChallengeThread, { type ChallengeItem } from "./ChallengeThread";
+import { downloadCaseFilePDF } from "@/lib/pdf/CaseFilePDF";
 
-type Props = {
+export type FullDecision = {
+  id: string;
   companyName: string;
-  decision: {
-    decision: "INVEST" | "PASS" | "WATCH";
-    confidence: number;
-    thesis: string;
-    bullCase?: string;
-    bearCase?: string;
-    riskFlags?: string[];
-    catalysts?: string[];
-    sources?: { title: string; url: string }[];
-    factSheet?: Fact[];
+  ticker: string | null;
+  decision: "INVEST" | "PASS" | "WATCH";
+  confidence: number;
+  thesis: string;
+  bullCase: string;
+  bearCase: string;
+  riskFlags: string[];
+  catalysts: string[];
+  sources: { title: string; url: string }[];
+  factSheet: Fact[];
+  createdAt: string;
+  challenges: ChallengeItem[];
+};
+
+export default function InvestmentMemo({ decision }: { decision: FullDecision }) {
+  const [exporting, setExporting] = useState(false);
+  const stamp = STAMP_META[decision.decision] ?? STAMP_META.WATCH;
+  const factMap = factMapFrom(decision.factSheet);
+
+  const handleExport = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      await downloadCaseFilePDF({
+        companyName: decision.companyName,
+        ticker: decision.ticker,
+        decision: decision.decision,
+        confidence: decision.confidence,
+        thesis: decision.thesis,
+        bullCase: decision.bullCase,
+        bearCase: decision.bearCase,
+        riskFlags: decision.riskFlags,
+        catalysts: decision.catalysts,
+        factSheet: decision.factSheet,
+        sources: decision.sources,
+        challenges: decision.challenges,
+        generatedAt: new Date(decision.createdAt).toLocaleDateString(),
+      });
+    } finally {
+      setExporting(false);
+    }
   };
-};
-
-const DECISION_META: Record<string, { color: string; label: string }> = {
-  INVEST: { color: "var(--ledger-invest)", label: "INVEST" },
-  PASS: { color: "var(--ledger-pass)", label: "PASS" },
-  WATCH: { color: "var(--ledger-watch)", label: "WATCH" },
-};
-
-function CitedText({ text, factMap }: { text: string; factMap: Record<string, Fact> }) {
-  const parts = text.split(/(\[F\d+\])/g);
-  return (
-    <>
-      {parts.map((part, i) => {
-        const match = part.match(/^\[(F\d+)\]$/);
-        if (match) {
-          const fact = factMap[match[1]];
-          return (
-            <span
-              key={i}
-              title={fact ? `${fact.statement} (source: ${fact.source})` : "Fact not found"}
-              className="font-mono-data text-xs px-1 py-0.5 rounded cursor-help"
-              style={{
-                background: "var(--ledger-hairline)",
-                color: "var(--ledger-invest)",
-                border: "1px solid var(--ledger-invest)",
-              }}
-            >
-              {match[1]}
-            </span>
-          );
-        }
-        return <span key={i}>{part}</span>;
-      })}
-    </>
-  );
-}
-
-export default function InvestmentMemo({ companyName, decision }: Props) {
-  const meta = DECISION_META[decision.decision] ?? DECISION_META.WATCH;
-  const factMap: Record<string, Fact> = {};
-  (decision.factSheet ?? []).forEach((f) => {
-    factMap[f.id] = f;
-  });
 
   return (
-    <div
-      className="rounded-lg p-6 flex flex-col gap-5"
-      style={{ background: "var(--ledger-panel)", border: `1px solid ${meta.color}` }}
-    >
-      <div className="flex items-center justify-between flex-wrap gap-3">
+    <div style={{ background: "var(--ledger-panel)" }}>
+      <div className="flex items-center justify-between flex-wrap gap-2" style={{ borderBottom: "1px solid var(--ledger-hairline)", paddingBottom: 12, marginBottom: 18 }}>
         <div>
-          <div className="font-mono-data text-xs uppercase tracking-widest" style={{ color: "var(--ledger-text-muted)" }}>
-            Investment Committee Memo
-          </div>
-          <h2 className="text-xl font-semibold mt-1" style={{ color: "var(--ledger-text)" }}>
-            {companyName}
-          </h2>
+          <p className="font-mono-data" style={{ fontSize: 11, letterSpacing: "0.1em", color: "var(--ledger-text-muted)", textTransform: "uppercase", margin: 0 }}>
+            Confidential case file &middot; {new Date(decision.createdAt).toLocaleDateString()}
+          </p>
+          <p className="font-case" style={{ fontSize: 22, fontWeight: 500, margin: "4px 0 0", color: "var(--ledger-text)" }}>
+            {decision.companyName}
+            {decision.ticker ? ` (${decision.ticker})` : ""}
+          </p>
         </div>
         <div className="flex items-center gap-3">
-          <div
-            className="font-mono-data text-sm font-semibold px-3 py-1.5 rounded-md"
-            style={{ background: `${meta.color}22`, color: meta.color, border: `1px solid ${meta.color}` }}
+          <button
+            onClick={handleExport}
+            disabled={exporting}
+            className="font-mono-data text-xs px-3 py-1.5 rounded-md disabled:opacity-50"
+            style={{ border: "1px solid var(--ledger-hairline)", color: "var(--ledger-text-muted)", background: "var(--ledger-bg)" }}
           >
-            {meta.label}
-          </div>
-          <div className="font-mono-data text-xs" style={{ color: "var(--ledger-text-muted)" }}>
-            {decision.confidence}% confidence
+            {exporting ? "Preparing…" : "Download PDF"}
+          </button>
+          <div
+            style={{
+              transform: "rotate(-7deg)",
+              border: `2.5px solid ${stamp.color}`,
+              color: stamp.color,
+              fontWeight: 600,
+              fontSize: 15,
+              padding: "4px 16px",
+              borderRadius: 4,
+              letterSpacing: "0.08em",
+              fontFamily: "var(--font-plex-mono), monospace",
+            }}
+          >
+            {stamp.label}
           </div>
         </div>
       </div>
 
-      <p className="text-sm leading-relaxed" style={{ color: "var(--ledger-text)" }}>
-        <CitedText text={decision.thesis} factMap={factMap} />
-      </p>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {decision.bullCase && (
-          <div className="rounded-md p-3" style={{ border: "1px solid var(--ledger-hairline)" }}>
-            <div className="font-mono-data text-xs uppercase tracking-wide mb-1" style={{ color: "var(--ledger-invest)" }}>
-              Bull case
-            </div>
-            <p className="text-sm" style={{ color: "var(--ledger-text-muted)" }}>
-              <CitedText text={decision.bullCase} factMap={factMap} />
-            </p>
-          </div>
-        )}
-        {decision.bearCase && (
-          <div className="rounded-md p-3" style={{ border: "1px solid var(--ledger-hairline)" }}>
-            <div className="font-mono-data text-xs uppercase tracking-wide mb-1" style={{ color: "var(--ledger-pass)" }}>
-              Bear case
-            </div>
-            <p className="text-sm" style={{ color: "var(--ledger-text-muted)" }}>
-              <CitedText text={decision.bearCase} factMap={factMap} />
-            </p>
-          </div>
-        )}
+      <div style={{ marginBottom: 20 }}>
+        <p className="font-mono-data" style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--ledger-text-muted)", marginBottom: 8 }}>
+          Committee verdict &middot; {decision.confidence}% confidence
+        </p>
+        <p style={{ fontSize: 14, lineHeight: 1.7, color: "var(--ledger-text)" }}>
+          <CitedText text={decision.thesis} factMap={factMap} />
+        </p>
       </div>
 
-      {decision.riskFlags && decision.riskFlags.length > 0 && (
-        <div>
-          <div className="font-mono-data text-xs uppercase tracking-wide mb-2" style={{ color: "var(--ledger-watch)" }}>
+      <div style={{ marginBottom: 20 }}>
+        <p className="font-mono-data" style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--ledger-invest)", marginBottom: 8 }}>
+          Bull case
+        </p>
+        <p style={{ fontSize: 14, lineHeight: 1.7, color: "var(--ledger-text)" }}>
+          <CitedText text={decision.bullCase} factMap={factMap} />
+        </p>
+      </div>
+
+      <div style={{ marginBottom: 20 }}>
+        <p className="font-mono-data" style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--ledger-pass)", marginBottom: 8 }}>
+          Bear case
+        </p>
+        <p style={{ fontSize: 14, lineHeight: 1.7, color: "var(--ledger-text)" }}>
+          <CitedText text={decision.bearCase} factMap={factMap} />
+        </p>
+      </div>
+
+      {decision.riskFlags.length > 0 && (
+        <div style={{ marginBottom: 20 }}>
+          <p className="font-mono-data" style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--ledger-watch)", marginBottom: 8 }}>
             Risk flags
-          </div>
-          <div className="flex flex-wrap gap-2">
+          </p>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
             {decision.riskFlags.map((flag, i) => (
               <span
                 key={i}
-                className="text-xs px-2 py-1 rounded font-mono-data"
-                style={{ background: "var(--ledger-bg)", color: "var(--ledger-watch)", border: "1px solid var(--ledger-hairline)" }}
+                className="font-mono-data"
+                style={{ fontSize: 12, padding: "3px 10px", borderRadius: 4, border: "1px solid var(--ledger-hairline)", color: "var(--ledger-watch)", background: "var(--ledger-bg)" }}
               >
                 {flag}
               </span>
@@ -132,59 +136,51 @@ export default function InvestmentMemo({ companyName, decision }: Props) {
         </div>
       )}
 
-      {decision.catalysts && decision.catalysts.length > 0 && (
-        <div>
-          <div className="font-mono-data text-xs uppercase tracking-wide mb-2" style={{ color: "var(--ledger-text-muted)" }}>
+      {decision.catalysts.length > 0 && (
+        <div style={{ marginBottom: 20 }}>
+          <p className="font-mono-data" style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--ledger-text-muted)", marginBottom: 8 }}>
             Catalysts to watch
-          </div>
-          <ul className="text-sm flex flex-col gap-1" style={{ color: "var(--ledger-text)" }}>
+          </p>
+          <ul style={{ fontSize: 14, color: "var(--ledger-text)", paddingLeft: 18, margin: 0 }}>
             {decision.catalysts.map((c, i) => (
-              <li key={i}>- {c}</li>
+              <li key={i} style={{ marginBottom: 4 }}>{c}</li>
             ))}
           </ul>
         </div>
       )}
 
-      {decision.factSheet && decision.factSheet.length > 0 && (
-        <div>
-          <div className="font-mono-data text-xs uppercase tracking-wide mb-2" style={{ color: "var(--ledger-text-muted)" }}>
+      {decision.factSheet.length > 0 && (
+        <details style={{ marginBottom: 16 }}>
+          <summary className="font-mono-data" style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--ledger-text-muted)", cursor: "pointer" }}>
             Fact sheet ({decision.factSheet.length} verified facts)
-          </div>
-          <div className="flex flex-col gap-1.5">
+          </summary>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 10 }}>
             {decision.factSheet.map((f) => (
-              <div key={f.id} className="text-xs flex gap-2" style={{ color: "var(--ledger-text-muted)" }}>
-                <span
-                  className="font-mono-data flex-shrink-0"
-                  style={{ color: "var(--ledger-invest)" }}
-                >
-                  [{f.id}]
-                </span>
-                <span>
-                  {f.statement}{" "}
-                  <span style={{ opacity: 0.6 }}>({f.source})</span>
-                </span>
+              <div key={f.id} style={{ fontSize: 12, color: "var(--ledger-text-muted)", display: "flex", gap: 8 }}>
+                <span className="font-mono-data" style={{ color: "var(--ledger-text)", flexShrink: 0 }}>[{f.id}]</span>
+                <span>{f.statement} <span style={{ opacity: 0.7 }}>({f.source})</span></span>
               </div>
+            ))}
+          </div>
+        </details>
+      )}
+
+      {decision.sources.length > 0 && (
+        <div style={{ marginBottom: 8 }}>
+          <p className="font-mono-data" style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--ledger-text-muted)", marginBottom: 8 }}>
+            Sources
+          </p>
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            {decision.sources.slice(0, 8).map((s, i) => (
+              <a key={i} href={s.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, color: "var(--ledger-text-muted)", textDecoration: "none" }}>
+                {s.title}
+              </a>
             ))}
           </div>
         </div>
       )}
 
-      {decision.sources && decision.sources.length > 0 && (
-        <div>
-          <div className="font-mono-data text-xs uppercase tracking-wide mb-2" style={{ color: "var(--ledger-text-muted)" }}>
-            Sources
-          </div>
-          <div className="flex flex-col gap-1">
-            {decision.sources.slice(0, 8).map((s, i) => {
-              return (
-                <a key={i} href={s.url} target="_blank" rel="noopener noreferrer" className="text-xs hover:underline truncate" style={{ color: "var(--ledger-text-muted)" }}>
-                  {s.title}
-                </a>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      <ChallengeThread decisionId={decision.id} initialChallenges={decision.challenges} factMap={factMap} />
     </div>
   );
 }

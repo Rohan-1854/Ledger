@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Mono, IBM_Plex_Sans, Fraunces } from "next/font/google";import "./globals.css";
+import { IBM_Plex_Mono, IBM_Plex_Sans, Fraunces } from "next/font/google";
+import "./globals.css";
 
 const plexMono = IBM_Plex_Mono({
   variable: "--font-plex-mono",

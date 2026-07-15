@@ -39,10 +39,10 @@ npm install
 npx prisma migrate dev --name init
 npx prisma generate
 4. Run the dev server:
-npm run dev --webpack
-(--webpack is used instead of Turbopack due to a known Windows-specific Turbopack + Tailwind v4
-bug that breaks glob resolution; Webpack avoids it entirely with no functional downside at this
-project size.)
+npm run dev
+(Both `dev` and `build` pass `--webpack` instead of using Turbopack, due to a known Windows-specific
+Turbopack + Tailwind v4 / next/font bug that breaks glob and font resolution; Webpack avoids it
+entirely with no functional downside at this project size.)
 5. Open http://localhost:3000, enter a company name (and optionally a ticker for public
 companies), and click "Run research."
 
@@ -59,9 +59,25 @@ dataCollector -> factExtractor -> \[bullAgent, bearAgent] (parallel) -> riskOffi
 -> macroStrategist -> cio -> persisted to SQLite via Prisma
 
 Frontend: a live React Flow diagram (src/components/graph/ResearchFloor.tsx) visualizes the
-pipeline as it runs, and a "Case File" component (src/components/memo/CaseFile.tsx) presents the
-verdict as a progressively-declassified document — each section starts redacted and reveals itself
-as that agent finishes, with the final decision landing as a rubber-stamp badge.
+pipeline as it runs — each node shows a real idle/active/done state (derived from the graph's own
+dependency edges), the in-flight node pulses, edges animate a "flow" toward it, and any finished
+node can be clicked to open an inspector drawer showing that agent's raw output. A "Case File"
+component (src/components/memo/CaseFile.tsx) presents the verdict as a progressively-declassified
+document — each section starts redacted and reveals itself as that agent finishes, with the final
+decision landing as a rubber-stamp badge.
+
+Interactive features:
+* **Download PDF** — any completed Case File exports to a styled PDF (src/lib/pdf/CaseFilePDF.tsx),
+generated entirely client-side via @react-pdf/renderer (no server round-trip).
+* **Challenge the verdict** — push back on the committee with an objection and the CIO reconsiders
+it against the original Fact Sheet, revising the decision and confidence (or standing firm) and
+appending a "Committee Addendum" (src/components/memo/ChallengeThread.tsx, src/app/api/challenge).
+Each challenge is persisted and shown alongside the original verdict in the Track Record.
+* **Track Record dashboard** — a decision-mix donut and a confidence-over-time chart (Recharts),
+filter/search controls, and clickable rows that open a full historical Case File in a modal
+(src/components/track-record/), including that run's persisted challenges and its own PDF export.
+* **Dark mode** — a second "ink dossier" palette (not an inverted default) that follows the OS
+preference by default and persists an explicit choice to localStorage.
 
 ## Key decisions \& trade-offs
 
@@ -97,12 +113,14 @@ available in the chat transcript / terminal logs included with this submission.
 
 * Swap SQLite for Turso (hosted, libSQL-compatible) so the Track Record dashboard persists across
 serverless deployments on Vercel.
-* Add PDF export of a completed Case File.
 * Let the Risk Officer's citation check also verify that a cited fact ID actually exists in the
 Fact Sheet (currently it only checks presence of a \[F#]-shaped token, not that the ID resolves).
-* Add a "Challenge the verdict" interaction where a user can push back and have the CIO re-open
-debate with that objection injected.
 * Cache/dedupe identical company requests within a short window to reduce redundant API calls.
+* Stream the CIO's re-deliberation during a "Challenge" the same way the initial run streams,
+rather than returning the revised verdict in a single response.
+
+(PDF export of a Case File and the "Challenge the verdict" interaction were originally listed here
+as future work — both are now implemented; see "How it works" above.)
 
 ## AI usage disclosure
 

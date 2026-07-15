@@ -1,6 +1,34 @@
 const FMP_BASE = "https://financialmodelingprep.com/stable";
 
-export async function getFinancials(ticker: string) {
+export type FinancialProfile = {
+  marketCap: number;
+  price: number;
+  range: string;
+  beta: number;
+  sector: string;
+  industry: string;
+};
+
+export type FinancialRatios = {
+  priceToEarningsRatioTTM: number;
+  netProfitMarginTTM: number;
+  debtToEquityRatioTTM: number;
+  currentRatioTTM: number;
+};
+
+export type FinancialGrowth = {
+  revenueGrowth: number;
+  netIncomeGrowth: number;
+  freeCashFlowGrowth: number;
+};
+
+export type FinancialData = {
+  profile: FinancialProfile | null;
+  ratios: FinancialRatios | null;
+  growth: FinancialGrowth | null;
+};
+
+export async function getFinancials(ticker: string): Promise<FinancialData | null> {
   const key = process.env.FMP_API_KEY;
   if (!key || !ticker) return null;
 

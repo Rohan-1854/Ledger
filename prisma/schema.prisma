@@ -25,6 +25,22 @@ model InvestmentDecision {
   riskFlags   String   // JSON-stringified array of risk officer's flags
   catalysts   String   // JSON-stringified array of top catalysts
   sources     String   // JSON-stringified array of {title, url} used as evidence
+  factSheet   String   @default("[]") // JSON-stringified array of {id, statement, source}
 
   createdAt   DateTime @default(now())
+
+  challenges  Challenge[]
+}
+
+model Challenge {
+  id                String   @id @default(cuid())
+  decisionId        String
+  decision          InvestmentDecision @relation(fields: [decisionId], references: [id])
+
+  objection         String
+  revisedDecision   String   // "INVEST" | "PASS" | "WATCH"
+  revisedThesis     String
+  revisedConfidence Int
+
+  createdAt         DateTime @default(now())
 }
