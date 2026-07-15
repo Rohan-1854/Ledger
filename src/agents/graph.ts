@@ -1,7 +1,8 @@
 ﻿import { StateGraph, Annotation, END, START } from "@langchain/langgraph";
 import { askLLM, tavilyClient } from "@/lib/clients";
-import { getFinancials } from "@/lib/financials";
+import { getFinancials, type FinancialData } from "@/lib/financials";
 import { getFilings } from "@/lib/filings";
+import { formatFactSheet, citationCoverage, computeConfidence, safeJsonParse } from "@/lib/committee";
 
 // ---------- State Definition ----------
 const LedgerAnnotation = Annotation.Root({
@@ -12,7 +13,7 @@ const LedgerAnnotation = Annotation.Root({
     reducer: (_, next) => next,
     default: () => [],
   }),
-  financialData: Annotation<any>({ reducer: (_, next) => next, default: () => null }),
+  financialData: Annotation<FinancialData | null>({ reducer: (_, next) => next, default: () => null }),
   filingsData: Annotation<{ title: string; url: string; snippet: string }[]>({
     reducer: (_, next) => next,
     default: () => [],
@@ -44,7 +45,8 @@ const LedgerAnnotation = Annotation.Root({
   }),
 });
 
-type State = typeof LedgerAnnotation.State;
+export type LedgerState = typeof LedgerAnnotation.State;
+type State = LedgerState;
 
 // ---------- Node 1: Data Collector ----------
 async function dataCollector(state: State) {
@@ -58,7 +60,7 @@ async function dataCollector(state: State) {
     getFilings(state.companyName),
   ]);
 
-  const newsResults = (newsRes?.results ?? []).map((r: any) => ({
+  const newsResults = (newsRes?.results ?? []).map((r: { title: string; url: string; content?: string }) => ({
     title: r.title,
     url: r.url,
     content: r.content?.slice(0, 500) ?? "",
@@ -256,20 +258,6 @@ ${state.macroContext}`,
 }
 
 // ---------- Helpers ----------
-function formatFactSheet(facts: { id: string; statement: string; source: string }[]): string {
-  if (!facts.length) return "No facts available.";
-  return facts.map((f) => `[${f.id}] ${f.statement} (source: ${f.source})`).join("\n");
-}
-
-function citationCoverage(text: string): number {
-  if (!text) return 0;
-  // Split only on sentence-ending punctuation followed by whitespace + a capital letter,
-  // so decimal numbers like "4.0%" or "338.8x" don't get mistaken for sentence boundaries.
-  const sentences = text.split(/(?<=[.!?])\s+(?=[A-Z])/).filter((s) => s.trim().length > 10);
-  if (sentences.length === 0) return 1;
-  const citedSentences = sentences.filter((s) => /\[F\d+\]/.test(s));
-  return citedSentences.length / sentences.length;
-}
 function computeDataCompleteness(state: State): number {
   let score = 0;
   if (state.financialData?.profile) score += 0.4;
@@ -277,12 +265,6 @@ function computeDataCompleteness(state: State): number {
   if (state.newsResults.length >= 4) score += 0.25;
   if (state.filingsData.length >= 1) score += 0.15;
   return Math.min(score, 1);
-}
-
-function computeConfidence(dataCompleteness: number, riskFlagCount: number): number {
-  const base = 50 + dataCompleteness * 35;
-  const penalty = Math.min(riskFlagCount * 4, 25);
-  return Math.round(Math.max(30, Math.min(95, base - penalty)));
 }
 
 function formatNumber(n: number): string {
@@ -300,14 +282,6 @@ function dedupeByUrl<T extends { url: string }>(items: T[]): T[] {
     seen.add(item.url);
     return true;
   });
-}
-
-function safeJsonParse<T>(raw: string, fallback: T): T {
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
 }
 
 // ---------- Conditional Edge ----------

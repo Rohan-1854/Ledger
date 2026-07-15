@@ -1,4 +1,4 @@
-import { buildLedgerGraph } from "@/agents/graph";
+import { buildLedgerGraph, type LedgerState } from "@/agents/graph";
 import { PrismaClient } from "@/generated/prisma/client";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 
@@ -35,7 +35,7 @@ export async function POST(req: Request) {
           ticker: ticker || undefined,
         };
 
-        let finalState: any = null;
+        let finalState: Partial<LedgerState> = {};
 
         // .stream() yields one chunk per node execution
         for await (const chunk of await graph.stream(initialState, {
@@ -59,13 +59,14 @@ export async function POST(req: Request) {
         companyName,
         ticker: ticker || null,
         decision: finalState.decision,
-        confidence: finalState.confidence,
-        thesis: finalState.thesis,
-        bullCase: finalState.bullCase,
-        bearCase: finalState.bearCase,
+        confidence: finalState.confidence ?? 0,
+        thesis: finalState.thesis ?? "",
+        bullCase: finalState.bullCase ?? "",
+        bearCase: finalState.bearCase ?? "",
         riskFlags: JSON.stringify(finalState.riskFlags ?? []),
         catalysts: JSON.stringify(finalState.catalysts ?? []),
         sources: JSON.stringify(finalState.sources ?? []),
+        factSheet: JSON.stringify(finalState.factSheet ?? []),
       },
     });
     savedId = saved.id;
@@ -77,9 +78,9 @@ export async function POST(req: Request) {
 } else {
   send("error", { message: "Graph did not produce a final decision." });
 }
-      } catch (err: any) {
+      } catch (err) {
         console.error("Graph execution failed:", err);
-        send("error", { message: err?.message ?? "Unknown error" });
+        send("error", { message: err instanceof Error ? err.message : "Unknown error" });
       } finally {
         controller.close();
       }

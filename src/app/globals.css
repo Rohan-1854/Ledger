@@ -125,6 +125,30 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
+
+  --ledger-bg: #15130F;
+  --ledger-panel: #1E1B15;
+  --ledger-hairline: #38332A;
+  --ledger-text: #F2EEE4;
+  --ledger-text-muted: #A69C87;
+  --ledger-invest: #5CB78C;
+  --ledger-pass: #D97757;
+  --ledger-watch: #D9A441;
+}
+
+/* Follow system preference by default (no flash before JS hydrates) unless the user
+   has explicitly picked a theme, in which case ThemeToggle applies .dark/.light directly. */
+@media (prefers-color-scheme: dark) {
+  :root:not(.light):not(.dark) {
+    --ledger-bg: #15130F;
+    --ledger-panel: #1E1B15;
+    --ledger-hairline: #38332A;
+    --ledger-text: #F2EEE4;
+    --ledger-text-muted: #A69C87;
+    --ledger-invest: #5CB78C;
+    --ledger-pass: #D97757;
+    --ledger-watch: #D9A441;
+  }
 }
 
 @layer base {
@@ -141,6 +165,7 @@
 
 body {
   font-family: var(--font-plex-sans), sans-serif;
+  transition: background-color 0.3s ease, color 0.3s ease;
 }
 
 .font-mono-data {
@@ -149,4 +174,26 @@ body {
 
 .font-case {
   font-family: var(--font-fraunces), serif;
+}
+
+@keyframes ledger-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 var(--pulse-glow); }
+  50% { box-shadow: 0 0 0 6px transparent; }
+}
+.ledger-node-active {
+  animation: ledger-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes ledger-dash {
+  to { stroke-dashoffset: -20; }
+}
+
+@keyframes ledger-slide-in {
+  from { transform: translateX(24px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes ledger-fade-up {
+  from { transform: translateY(6px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
 }

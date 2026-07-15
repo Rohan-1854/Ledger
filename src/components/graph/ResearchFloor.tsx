@@ -1,6 +1,6 @@
-﻿"use client";
+"use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import ReactFlow, {
   Background,
   Node,
@@ -8,15 +8,28 @@ import ReactFlow, {
   Position,
   Handle,
   MarkerType,
+  BaseEdge,
+  EdgeProps,
+  getSmoothStepPath,
 } from "reactflow";
 import "reactflow/dist/style.css";
+import NodeInspector from "./NodeInspector";
+import { PIPELINE_NODES, type NodeStatus, type PipelineNode, type NodeOutputs } from "./pipeline";
 
 type Props = {
-  nodeStatuses: Record<string, string>;
-  nodeOutputs: Record<string, any>;
+  nodeStatuses: Record<string, NodeStatus>;
+  nodeOutputs: NodeOutputs;
 };
 
-const NODE_META: Record<string, { label: string; role: string; accent: string }> = {
+type CommitteeNodeData = {
+  key: PipelineNode;
+  status: NodeStatus;
+  onSelect?: () => void;
+};
+
+type FlowEdgeData = { flowing?: boolean };
+
+const NODE_META: Record<PipelineNode, { label: string; role: string; accent: string }> = {
   dataCollector: { label: "Data Collector", role: "Research", accent: "var(--ledger-text-muted)" },
   factExtractor: { label: "Fact Extractor", role: "Verification", accent: "var(--ledger-watch)" },
   bullAgent: { label: "Bull Analyst", role: "Advocate", accent: "var(--ledger-invest)" },
@@ -26,32 +39,45 @@ const NODE_META: Record<string, { label: string; role: string; accent: string }>
   cio: { label: "Chief Investment Officer", role: "Verdict", accent: "var(--ledger-invest)" },
 };
 
-function CommitteeNode({ data }: { data: any }) {
+function CommitteeNode({ data }: { data: CommitteeNodeData }) {
   const meta = NODE_META[data.key];
-  const isDone = !!data.output;
+  const status: NodeStatus = data.status ?? "idle";
+  const isDone = status === "done";
+  const isActive = status === "active";
 
   return (
     <div
-      className="rounded-lg px-4 py-3 font-mono-data min-w-[190px]"
-      style={{
-        background: "var(--ledger-panel)",
-        border: `1px solid ${isDone ? meta.accent : "var(--ledger-hairline)"}`,
-        boxShadow: isDone ? `0 0 0 1px ${meta.accent}33` : "none",
-        transition: "border-color 0.4s ease, box-shadow 0.4s ease",
-      }}
+      className={isActive ? "ledger-node-active" : undefined}
+      onClick={data.onSelect}
+      style={
+        {
+          borderRadius: 8,
+          padding: "12px 16px",
+          fontFamily: "var(--font-plex-mono), monospace",
+          minWidth: 190,
+          cursor: isDone ? "pointer" : "default",
+          background: "var(--ledger-panel)",
+          border: `1px solid ${isDone || isActive ? meta.accent : "var(--ledger-hairline)"}`,
+          boxShadow: isDone ? `0 0 0 1px ${meta.accent}33` : "none",
+          transition: "border-color 0.4s ease, box-shadow 0.4s ease",
+          "--pulse-glow": `color-mix(in srgb, ${meta.accent} 45%, transparent)`,
+        } as React.CSSProperties
+      }
     >
       <Handle type="target" position={Position.Top} style={{ background: "var(--ledger-hairline)" }} />
       <div className="flex items-center gap-2 mb-1">
         <span
           className="inline-block w-2 h-2 rounded-full"
-          style={{
-            background: isDone ? meta.accent : "var(--ledger-hairline)",
-            boxShadow: "none",
-          }}
+          style={{ background: isDone || isActive ? meta.accent : "var(--ledger-hairline)" }}
         />
         <span className="text-xs uppercase tracking-wide" style={{ color: "var(--ledger-text-muted)" }}>
           {meta.role}
         </span>
+        {isActive && (
+          <span className="font-mono-data" style={{ fontSize: 9, color: meta.accent, marginLeft: "auto" }}>
+            running&hellip;
+          </span>
+        )}
       </div>
       <div className="text-sm font-medium" style={{ color: "var(--ledger-text)" }}>
         {meta.label}
@@ -63,31 +89,72 @@ function CommitteeNode({ data }: { data: any }) {
 
 const nodeTypes = { committee: CommitteeNode };
 
+function FlowEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, style, markerEnd, data }: EdgeProps<FlowEdgeData>) {
+  const [path] = getSmoothStepPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition });
+  return (
+    <BaseEdge
+      id={id}
+      path={path}
+      markerEnd={markerEnd}
+      style={{
+        ...style,
+        ...(data?.flowing ? { strokeDasharray: "6 4", animation: "ledger-dash 0.6s linear infinite" } : {}),
+      }}
+    />
+  );
+}
+
+const edgeTypes = { flow: FlowEdge };
+
+const baseEdgeStyle = { stroke: "var(--ledger-hairline)", strokeWidth: 1.5 };
+const activeEdgeStyle = { stroke: "var(--ledger-invest)", strokeWidth: 2 };
+
+const positions: Record<PipelineNode, { x: number; y: number }> = {
+  dataCollector: { x: 300, y: 0 },
+  factExtractor: { x: 300, y: 120 },
+  bullAgent: { x: 80, y: 250 },
+  bearAgent: { x: 520, y: 250 },
+  riskOfficer: { x: 300, y: 380 },
+  macroStrategist: { x: 300, y: 510 },
+  cio: { x: 300, y: 640 },
+};
+
 export default function ResearchFloor({ nodeStatuses, nodeOutputs }: Props) {
+  const [selected, setSelected] = useState<PipelineNode | null>(null);
+
   const nodes: Node[] = useMemo(
-    () => [
-      { id: "dataCollector", type: "committee", position: { x: 300, y: 0 }, data: { key: "dataCollector", output: nodeOutputs.dataCollector } },
-      { id: "factExtractor", type: "committee", position: { x: 300, y: 120 }, data: { key: "factExtractor", output: nodeOutputs.factExtractor } },
-      { id: "bullAgent", type: "committee", position: { x: 80, y: 250 }, data: { key: "bullAgent", output: nodeOutputs.bullAgent } },
-      { id: "bearAgent", type: "committee", position: { x: 520, y: 250 }, data: { key: "bearAgent", output: nodeOutputs.bearAgent } },
-      { id: "riskOfficer", type: "committee", position: { x: 300, y: 380 }, data: { key: "riskOfficer", output: nodeOutputs.riskOfficer } },
-      { id: "macroStrategist", type: "committee", position: { x: 300, y: 510 }, data: { key: "macroStrategist", output: nodeOutputs.macroStrategist } },
-      { id: "cio", type: "committee", position: { x: 300, y: 640 }, data: { key: "cio", output: nodeOutputs.cio } },
-    ],
-    [nodeOutputs]
+    () =>
+      PIPELINE_NODES.map((key) => ({
+        id: key,
+        type: "committee",
+        position: positions[key],
+        data: {
+          key,
+          status: nodeStatuses[key] ?? "idle",
+          onSelect: nodeOutputs[key] ? () => setSelected(key) : undefined,
+        },
+      })),
+    [nodeStatuses, nodeOutputs]
   );
 
-  const baseEdgeStyle = { stroke: "var(--ledger-hairline)", strokeWidth: 1.5 };
-  const activeEdgeStyle = { stroke: "var(--ledger-invest)", strokeWidth: 2 };
-
   const edges: Edge[] = useMemo(() => {
-    const done = (k: string) => !!nodeOutputs[k];
+    const done = (k: string) => !!nodeOutputs[k as PipelineNode];
+    const flowing = (k: string) => nodeStatuses[k] === "active";
+    const edgeFor = (id: string, source: string, target: string) => ({
+      id,
+      source,
+      target,
+      type: "flow",
+      style: done(target) ? activeEdgeStyle : baseEdgeStyle,
+      markerEnd: { type: MarkerType.ArrowClosed },
+      data: { flowing: flowing(target) },
+    });
     return [
-      { id: "e1", source: "dataCollector", target: "factExtractor", style: done("factExtractor") ? activeEdgeStyle : baseEdgeStyle, markerEnd: { type: MarkerType.ArrowClosed } },
-      { id: "e2", source: "factExtractor", target: "bullAgent", style: done("bullAgent") ? activeEdgeStyle : baseEdgeStyle, markerEnd: { type: MarkerType.ArrowClosed } },
-      { id: "e3", source: "factExtractor", target: "bearAgent", style: done("bearAgent") ? activeEdgeStyle : baseEdgeStyle, markerEnd: { type: MarkerType.ArrowClosed } },
-      { id: "e4", source: "bullAgent", target: "riskOfficer", style: done("riskOfficer") ? activeEdgeStyle : baseEdgeStyle, markerEnd: { type: MarkerType.ArrowClosed } },
-      { id: "e5", source: "bearAgent", target: "riskOfficer", style: done("riskOfficer") ? activeEdgeStyle : baseEdgeStyle, markerEnd: { type: MarkerType.ArrowClosed } },
+      edgeFor("e1", "dataCollector", "factExtractor"),
+      edgeFor("e2", "factExtractor", "bullAgent"),
+      edgeFor("e3", "factExtractor", "bearAgent"),
+      edgeFor("e4", "bullAgent", "riskOfficer"),
+      edgeFor("e5", "bearAgent", "riskOfficer"),
       {
         id: "e6-loop",
         source: "riskOfficer",
@@ -98,20 +165,21 @@ export default function ResearchFloor({ nodeStatuses, nodeOutputs }: Props) {
         labelStyle: { fill: "var(--ledger-watch)", fontSize: 10 },
         type: "step",
       },
-      { id: "e7", source: "riskOfficer", target: "macroStrategist", style: done("macroStrategist") ? activeEdgeStyle : baseEdgeStyle, markerEnd: { type: MarkerType.ArrowClosed } },
-      { id: "e8", source: "macroStrategist", target: "cio", style: done("cio") ? activeEdgeStyle : baseEdgeStyle, markerEnd: { type: MarkerType.ArrowClosed } },
+      edgeFor("e7", "riskOfficer", "macroStrategist"),
+      edgeFor("e8", "macroStrategist", "cio"),
     ];
-  }, [nodeOutputs]);
+  }, [nodeOutputs, nodeStatuses]);
 
   return (
     <div
-      className="w-full h-[720px] rounded-lg overflow-hidden"
+      className="w-full h-[720px] rounded-lg overflow-hidden relative"
       style={{ background: "var(--ledger-bg)", border: "1px solid var(--ledger-hairline)" }}
     >
       <ReactFlow
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         fitView
         proOptions={{ hideAttribution: true }}
         nodesDraggable={false}
@@ -121,6 +189,14 @@ export default function ResearchFloor({ nodeStatuses, nodeOutputs }: Props) {
       >
         <Background color="var(--ledger-hairline)" gap={24} size={1} />
       </ReactFlow>
+      {selected && nodeOutputs[selected] && (
+        <NodeInspector
+          nodeKey={selected}
+          label={NODE_META[selected].label}
+          output={nodeOutputs[selected]}
+          onClose={() => setSelected(null)}
+        />
+      )}
     </div>
   );
 }

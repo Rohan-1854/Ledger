@@ -1,20 +1,18 @@
-﻿"use client";
+"use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useMemo } from "react";
 import ResearchFloor from "@/components/graph/ResearchFloor";
+import { deriveNodeStatuses, type NodeOutputs, type PipelineNode, type Verdict } from "@/components/graph/pipeline";
 import CaseFile from "@/components/memo/CaseFile";
 import Hero from "@/components/layout/Hero";
 import Footer from "@/components/layout/Footer";
 import TrackRecord from "@/components/track-record/TrackRecord";
 
-export type NodeStatus = "idle" | "active" | "done";
-
 export type GraphState = {
   companyName: string;
   ticker: string;
-  nodeStatuses: Record<string, NodeStatus>;
-  nodeOutputs: Record<string, any>;
-  finalDecision: any | null;
+  nodeOutputs: NodeOutputs;
+  finalDecision: Verdict | null;
   error: string | null;
   isRunning: boolean;
 };
@@ -22,7 +20,6 @@ export type GraphState = {
 const initialGraphState: GraphState = {
   companyName: "",
   ticker: "",
-  nodeStatuses: {},
   nodeOutputs: {},
   finalDecision: null,
   error: null,
@@ -78,40 +75,45 @@ export default function Home() {
           if (!eventLine || !dataLine) continue;
 
           const eventType = eventLine.replace("event:", "").trim();
-          const data = JSON.parse(dataLine.replace("data:", "").trim());
+          const data: unknown = JSON.parse(dataLine.replace("data:", "").trim());
 
           if (eventType === "node_update") {
+            const { node, output } = data as { node: PipelineNode; output: unknown };
             setState((prev) => ({
               ...prev,
-              nodeStatuses: { ...prev.nodeStatuses, [data.node]: "done" },
-              nodeOutputs: { ...prev.nodeOutputs, [data.node]: data.output },
+              nodeOutputs: { ...prev.nodeOutputs, [node]: output } as NodeOutputs,
             }));
           } else if (eventType === "complete") {
             setState((prev) => ({
               ...prev,
-              finalDecision: data,
+              finalDecision: data as Verdict,
               isRunning: false,
             }));
             setHistoryRefreshKey((k) => k + 1);
           } else if (eventType === "error") {
+            const { message } = data as { message: string };
             setState((prev) => ({
               ...prev,
-              error: data.message,
+              error: message,
               isRunning: false,
             }));
           }
         }
       }
-    } catch (err: any) {
+    } catch (err) {
       setState((prev) => ({
         ...prev,
-        error: err?.message ?? "Something went wrong",
+        error: err instanceof Error ? err.message : "Something went wrong",
         isRunning: false,
       }));
     }
   }, [companyInput, tickerInput]);
 
   const hasStarted = state.isRunning || state.finalDecision || state.error;
+  const nodeStatuses = useMemo(
+    () => deriveNodeStatuses(state.nodeOutputs, state.isRunning),
+    [state.nodeOutputs, state.isRunning]
+  );
 
   return (
     <main className="flex-1 flex flex-col items-center px-6 py-10" style={{ background: "var(--ledger-bg)" }}>
@@ -165,7 +167,7 @@ export default function Home() {
 
         {hasStarted && (
           <ResearchFloor
-            nodeStatuses={state.nodeStatuses}
+            nodeStatuses={nodeStatuses}
             nodeOutputs={state.nodeOutputs}
           />
         )}
@@ -182,6 +184,7 @@ export default function Home() {
         {hasStarted && (
           <CaseFile
             companyName={state.companyName}
+            ticker={state.ticker || undefined}
             nodeOutputs={state.nodeOutputs}
             finalDecision={state.finalDecision}
           />
