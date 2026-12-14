@@ -1,6 +1,7 @@
 import { buildLedgerGraph, type LedgerState } from "@/agents/graph";
 import { prisma } from "@/lib/db";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { findRecentDecision, replayEvents } from "@/lib/cache";
 
 // A full committee run (7 agents, several LLM calls) typically takes 20-60s.
 export const maxDuration = 120;
@@ -9,6 +10,9 @@ const REQUIRED_ENV = ["GROQ_API_KEY", "TAVILY_API_KEY"] as const;
 
 function friendlyError(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
+  if (/every Groq model|requests per day|\(RPD\)/i.test(msg)) {
+    return "Today's free AI capacity has been used up. Please try again later (it resets within 24 hours). Companies analyzed in the last few hours still load instantly.";
+  }
   if (/rate.?limit|429|quota/i.test(msg)) {
     return "Our research providers are busy right now (usage limit reached). Please try again in a minute.";
   }
@@ -44,11 +48,28 @@ export async function POST(req: Request) {
     return Response.json({ error: "That ticker doesn't look right (e.g. AAPL, BRK.B)." }, { status: 400 });
   }
 
+  const encoder = new TextEncoder();
+  const sseHeaders = {
+    "Content-Type": "text/event-stream",
+    "Cache-Control": "no-cache, no-transform",
+    Connection: "keep-alive",
+  };
+
+  // Same company analyzed recently? Replay that verdict instantly: no AI calls, no quota used.
+  if (body?.fresh !== true) {
+    const cached = await findRecentDecision(companyName, rawTicker || undefined);
+    if (cached) {
+      const payload = replayEvents(cached)
+        .map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+        .join("");
+      return new Response(encoder.encode(payload), { headers: sseHeaders });
+    }
+  }
+
   const retryAfter = rateLimit(`research:${clientIp(req)}`, 6, 10 * 60 * 1000);
   if (retryAfter !== null) return tooManyRequests(retryAfter);
 
   const graph = buildLedgerGraph();
-  const encoder = new TextEncoder();
 
   const stream = new ReadableStream({
     async start(controller) {
@@ -121,11 +142,5 @@ export async function POST(req: Request) {
     },
   });
 
-  return new Response(stream, {
-    headers: {
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache, no-transform",
-      Connection: "keep-alive",
-    },
-  });
+  return new Response(stream, { headers: sseHeaders });
 }

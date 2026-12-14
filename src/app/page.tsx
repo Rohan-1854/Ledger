@@ -45,6 +45,14 @@ const STEP_LABEL: Record<PipelineNode, string> = {
   cio: "The chief investment officer is making the final call…",
 };
 
+function timeAgo(iso: string): string {
+  const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
+  if (minutes < 1) return "moments ago";
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
+  const hours = Math.round(minutes / 60);
+  return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+}
+
 export default function Home() {
   const [state, setState] = useState<GraphState>(initialGraphState);
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
@@ -68,7 +76,7 @@ export default function Home() {
     setState((prev) => ({ ...prev, isRunning: false, error: prev.finalDecision ? null : "Stopped." }));
   }, []);
 
-  const runResearch = useCallback(async (companyName: string, ticker: string) => {
+  const runResearch = useCallback(async (companyName: string, ticker: string, fresh = false) => {
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -83,7 +91,7 @@ export default function Home() {
       const res = await fetch("/api/research", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ companyName, ticker: ticker || undefined }),
+        body: JSON.stringify({ companyName, ticker: ticker || undefined, ...(fresh ? { fresh: true } : {}) }),
         signal: ctrl.signal,
       });
 
@@ -224,6 +232,24 @@ export default function Home() {
                 Try again
               </button>
             )}
+          </div>
+        )}
+
+        {state.finalDecision?.cachedAt && (
+          <div
+            className="flex items-center justify-between gap-3 flex-wrap rounded-md px-4 py-2.5 text-sm"
+            style={{ background: "var(--ledger-panel)", border: "1px solid var(--ledger-hairline)", color: "var(--ledger-text-muted)" }}
+          >
+            <span>
+              Showing the committee&apos;s analysis from {timeAgo(state.finalDecision.cachedAt)}, so it loaded instantly.
+            </span>
+            <button
+              onClick={() => runResearch(state.companyName, state.ticker, true)}
+              className="font-mono-data text-xs px-3 py-1.5 rounded-md"
+              style={{ border: "1px solid var(--ledger-hairline)", color: "var(--ledger-text)", background: "var(--ledger-bg)" }}
+            >
+              Run a fresh analysis
+            </button>
           </div>
         )}
 

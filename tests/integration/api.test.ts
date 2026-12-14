@@ -141,7 +141,8 @@ describe.runIf(RUN_LLM)("full committee run (uses real API quota)", () => {
   it(
     "streams every agent and a final verdict, with the ticker looked up automatically",
     async () => {
-      const res = await postJson("/api/research", { companyName: "Coca-Cola" });
+      // fresh: true bypasses the recent-results cache so the real pipeline runs.
+      const res = await postJson("/api/research", { companyName: "Coca-Cola", fresh: true });
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type")).toContain("text/event-stream");
 
@@ -160,10 +161,22 @@ describe.runIf(RUN_LLM)("full committee run (uses real API quota)", () => {
       expect((v.plainSummary as string).length).toBeGreaterThan(40);
       expect(v.plainSummary).not.toMatch(/\[F\d+\]/); // no jargon citations in the plain summary
       expect(v.id).toEqual(expect.any(String)); // persisted to the database
+      expect(v.cachedAt).toBeUndefined();
       decisionId = v.id as string;
     },
     180_000
   );
+
+  it("serves a repeat request for the same company instantly from the cache", async () => {
+    const started = Date.now();
+    const res = await postJson("/api/research", { companyName: "The Coca-Cola Company" });
+    const events = await readSse(res);
+    const complete = events.find((e) => e.event === "complete")!.data;
+    expect(complete.id).toBe(decisionId);
+    expect(complete.cachedAt).toEqual(expect.any(String));
+    expect(events.filter((e) => e.event === "node_update")).toHaveLength(7);
+    expect(Date.now() - started).toBeLessThan(5_000); // no AI calls
+  });
 
   it("persists the run so it appears in history", async () => {
     const d = await (await fetch(`${BASE}/api/history/${decisionId}`)).json();
