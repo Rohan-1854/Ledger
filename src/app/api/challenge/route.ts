@@ -30,7 +30,9 @@ export async function POST(req: Request) {
 
   const factSheet: Fact[] = safeJsonParse(decision.factSheet || "[]", [] as Fact[]);
 
-  const raw = await askLLM({
+  let raw: string;
+  try {
+  raw = await askLLM({
     system: `You are the Chief Investment Officer of an investment committee. You already issued a
 verdict on this company. A user is now challenging that verdict with a specific objection.
 Weigh the objection seriously against the original Fact Sheet, Bull case, and Bear case — but do
@@ -62,6 +64,14 @@ ${objection}`,
     jsonMode: true,
     temperature: 0.3,
   });
+  } catch (err) {
+    console.error("Challenge failed:", err);
+    const limited = /rate.?limit|429|quota/i.test(err instanceof Error ? err.message : String(err));
+    return Response.json(
+      { error: limited ? "The AI is at its usage limit right now. Please try again later." : "The committee couldn't process that. Please try again." },
+      { status: 503 }
+    );
+  }
 
   const parsed = safeJsonParse(raw, {
     standFirm: true,

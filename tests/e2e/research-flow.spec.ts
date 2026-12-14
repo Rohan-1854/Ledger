@@ -176,3 +176,30 @@ test.describe("research flow (recorded AI responses)", () => {
     await expect(objection).toHaveValue("");
   });
 });
+
+test.describe("recent-results cache", () => {
+  test("a cached verdict says so, and 'Run a fresh analysis' bypasses the cache", async ({ page }) => {
+    const bodies: Record<string, unknown>[] = [];
+    const cachedAt = new Date(Date.now() - 42 * 60_000).toISOString();
+    await mockResearch(page, (route) => {
+      const body = route.request().postDataJSON();
+      bodies.push(body);
+      const run = body.fresh
+        ? SUCCESSFUL_RUN
+        : SUCCESSFUL_RUN.replace(/"id":"case_test_123"/g, `"id":"case_test_123","cachedAt":"${cachedAt}"`);
+      return fulfillSse(route, run);
+    });
+
+    await page.goto("/");
+    await page.getByLabel("Which company are you curious about?").fill("Apple");
+    await page.getByRole("button", { name: "Analyze" }).click();
+
+    await expect(page.getByText("from 42 minutes ago")).toBeVisible();
+    await page.getByRole("button", { name: "Run a fresh analysis" }).click();
+
+    await expect.poll(() => bodies.length).toBe(2);
+    expect(bodies[1]).toEqual({ companyName: "Apple", fresh: true });
+    await expect(page.getByText("The short version")).toBeVisible();
+    await expect(page.getByText(/minutes ago, so it loaded instantly/)).toHaveCount(0);
+  });
+});

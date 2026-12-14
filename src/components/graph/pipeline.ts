@@ -37,7 +37,7 @@ export type NodeOutputMap = {
 };
 
 export type NodeOutputs = Partial<NodeOutputMap>;
-export type Verdict = CioOutput & { id: string | null; ticker?: string | null };
+export type Verdict = CioOutput & { id: string | null; ticker?: string | null; cachedAt?: string };
 
 export const PIPELINE_NODES = [
   "dataCollector",

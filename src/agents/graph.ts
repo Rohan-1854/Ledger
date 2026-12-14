@@ -206,7 +206,8 @@ Respond ONLY in JSON: { "flags": string[], "dataIsThin": boolean }.
 
   return {
     riskFlags: flags,
-    needsMoreResearch: !!parsed.dataIsThin && state.researchLoopCount < 2,
+    // At most one extra research pass: each pass costs 4 more LLM calls against a small daily quota.
+    needsMoreResearch: !!parsed.dataIsThin && state.researchLoopCount < 1,
     researchLoopCount: state.researchLoopCount + 1,
   };
 }
