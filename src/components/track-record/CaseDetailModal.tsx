@@ -47,6 +47,9 @@ export default function CaseDetailModal({ id, onClose }: { id: string; onClose: 
     >
       <div
         onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={decision ? `Case file: ${decision.companyName}` : "Case file"}
         className="rounded-lg w-full max-w-3xl p-6"
         style={{
           background: "var(--ledger-panel)",
@@ -58,6 +61,7 @@ export default function CaseDetailModal({ id, onClose }: { id: string; onClose: 
         <button
           onClick={onClose}
           aria-label="Close"
+          autoFocus
           className="font-mono-data"
           style={{ position: "absolute", top: 16, right: 16, background: "none", border: "none", color: "var(--ledger-text-muted)", cursor: "pointer", fontSize: 20, lineHeight: 1 }}
         >
