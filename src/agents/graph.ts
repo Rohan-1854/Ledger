@@ -2,7 +2,7 @@
 import { askLLM, tavilyClient } from "@/lib/clients";
 import { getFinancials, type FinancialData } from "@/lib/financials";
 import { getFilings } from "@/lib/filings";
-import { formatFactSheet, citationCoverage, unknownCitations, computeConfidence, safeJsonParse, asDecision } from "@/lib/committee";
+import { formatFactSheet, citationCoverage, unknownCitations, computeConfidence, safeJsonParse, asDecision, FINANCIALS_UNAVAILABLE_NOTE, stripMarkdown } from "@/lib/committee";
 import { resolveTicker } from "@/lib/symbol";
 
 // ---------- State Definition ----------
@@ -82,7 +82,8 @@ async function dataCollector(state: State) {
   return {
     ticker,
     newsResults: dedupeByUrl([...state.newsResults, ...newsResults]),
-    financialData: financials ?? state.financialData,
+    // Keep earlier good data if a retry pass couldn't fetch it.
+    financialData: financials?.profile ? financials : state.financialData ?? financials,
     filingsData: dedupeByUrl([...state.filingsData, ...filings]),
     needsMoreResearch: false,
   };
@@ -115,7 +116,12 @@ async function factExtractor(state: State) {
   }
 
   if (!fd?.profile) {
-    facts.push({ id: `F${counter++}`, statement: "No verified financial data available (private company or ticker not found).", source: "System note" });
+    const statement = fd?.unavailable
+      ? FINANCIALS_UNAVAILABLE_NOTE
+      : state.ticker
+        ? `No financial figures were found for ticker ${state.ticker}.`
+        : "No verified financial data: this looks like a private company, so the analysis relies on news.";
+    facts.push({ id: `F${counter++}`, statement, source: "System note" });
   }
 
   const newsForExtraction = state.newsResults
@@ -154,11 +160,11 @@ async function bullAgent(state: State) {
 Build the STRONGEST possible case FOR investing, using ONLY the numbered Fact Sheet provided below.
 Every claim you make MUST cite a fact ID in brackets, e.g. "Revenue grew 16% [F3]."
 Do NOT introduce any number, statistic, or claim that is not in the Fact Sheet.
-Do not mention risks. Keep it to 150-200 words.`,
+Do not mention risks. Keep it to 150-200 words. Write plain text: no Markdown, no ** or # characters.`,
     user: `Company: ${state.companyName}\n\nFact Sheet:\n${factSheetText}`,
     temperature: 0.4,
   });
-  return { bullCase: output };
+  return { bullCase: stripMarkdown(output) };
 }
 
 // ---------- Node 4: Bear Agent ----------
@@ -169,11 +175,11 @@ async function bearAgent(state: State) {
 Build the STRONGEST possible case AGAINST investing, using ONLY the numbered Fact Sheet provided below.
 Every claim you make MUST cite a fact ID in brackets, e.g. "P/E of 338x [F5] signals overvaluation."
 Do NOT introduce any number, statistic, or claim that is not in the Fact Sheet.
-Do not mention positives. Keep it to 150-200 words.`,
+Do not mention positives. Keep it to 150-200 words. Write plain text: no Markdown, no ** or # characters.`,
     user: `Company: ${state.companyName}\n\nFact Sheet:\n${factSheetText}`,
     temperature: 0.4,
   });
-  return { bearCase: output };
+  return { bearCase: stripMarkdown(output) };
 }
 
 // ---------- Node 5: Risk Officer ----------
@@ -221,7 +227,7 @@ that the bull/bear analysts wouldn't have considered in isolation. This is gener
     user: `Company: ${state.companyName}\n\nBull case:\n${state.bullCase}\n\nBear case:\n${state.bearCase}`,
     temperature: 0.4,
   });
-  return { macroContext: output };
+  return { macroContext: stripMarkdown(output) };
 }
 
 // ---------- Node 7: CIO Synthesis ----------
@@ -278,9 +284,9 @@ ${state.macroContext}`,
   return {
     decision: asDecision(parsed.decision),
     confidence,
-    thesis: typeof parsed.thesis === "string" ? parsed.thesis : "",
-    plainSummary: typeof parsed.plainSummary === "string" ? parsed.plainSummary : "",
-    catalysts: (Array.isArray(parsed.catalysts) ? parsed.catalysts : []).slice(0, 3),
+    thesis: typeof parsed.thesis === "string" ? stripMarkdown(parsed.thesis) : "",
+    plainSummary: typeof parsed.plainSummary === "string" ? stripMarkdown(parsed.plainSummary) : "",
+    catalysts: (Array.isArray(parsed.catalysts) ? parsed.catalysts : []).slice(0, 3).map((c: unknown) => stripMarkdown(String(c))),
     sources,
   };
 }

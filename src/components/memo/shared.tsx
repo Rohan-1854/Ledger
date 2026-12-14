@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { Fact } from "@/lib/committee";
+import { stripMarkdown, type Fact } from "@/lib/committee";
 
 export type { Fact };
 
@@ -35,7 +35,7 @@ export function Reveal({ show, children }: { show: boolean; children: React.Reac
 }
 
 export function CitedText({ text, factMap }: { text: string; factMap: Record<string, Fact> }) {
-  const parts = (text ?? "").split(/(\[F\d+\])/g);
+  const parts = stripMarkdown(text ?? "").split(/(\[F\d+\])/g);
   return (
     <>
       {parts.map((part, i) => {

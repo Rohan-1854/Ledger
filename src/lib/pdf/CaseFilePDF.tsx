@@ -1,7 +1,7 @@
 "use client";
 
 import { Document, Page, Text, View, StyleSheet, pdf } from "@react-pdf/renderer";
-import type { Fact } from "@/lib/committee";
+import { stripMarkdown, type Fact } from "@/lib/committee";
 
 const COLORS = {
   bg: "#FBF8F0",
@@ -202,7 +202,14 @@ export function CaseFilePDF(props: CaseFilePDFProps) {
 }
 
 export async function downloadCaseFilePDF(props: CaseFilePDFProps) {
-  const blob = await pdf(<CaseFilePDF {...props} />).toBlob();
+  const clean = {
+    ...props,
+    thesis: stripMarkdown(props.thesis),
+    plainSummary: props.plainSummary && stripMarkdown(props.plainSummary),
+    bullCase: stripMarkdown(props.bullCase),
+    bearCase: stripMarkdown(props.bearCase),
+  };
+  const blob = await pdf(<CaseFilePDF {...clean} />).toBlob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

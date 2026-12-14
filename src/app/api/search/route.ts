@@ -10,5 +10,6 @@ export async function GET(req: Request) {
   if (retryAfter !== null) return tooManyRequests(retryAfter);
 
   const results = await searchCompanies(q, 6);
-  return Response.json({ results }, { headers: { "Cache-Control": "public, max-age=3600" } });
+  // s-maxage lets Vercel's CDN answer repeat searches without spending FMP quota.
+  return Response.json({ results }, { headers: { "Cache-Control": "public, max-age=3600, s-maxage=86400" } });
 }

@@ -94,3 +94,11 @@ describe("formatFactSheet", () => {
     expect(formatFactSheet([])).toBe("No facts available.");
   });
 });
+
+describe("stripMarkdown", () => {
+  it("removes bold markers and headings but keeps citations", async () => {
+    const { stripMarkdown } = await import("@/lib/committee");
+    expect(stripMarkdown("Microsoft is a **bull-case play** [F7].")).toBe("Microsoft is a bull-case play [F7].");
+    expect(stripMarkdown("## Summary\nText")).toBe("Summary\nText");
+  });
+});

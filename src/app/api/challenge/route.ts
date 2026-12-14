@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { askLLM } from "@/lib/clients";
-import { formatFactSheet, safeJsonParse, clampConfidence, asDecision, type Fact } from "@/lib/committee";
+import { formatFactSheet, safeJsonParse, clampConfidence, asDecision, stripMarkdown, type Fact } from "@/lib/committee";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 
 export const maxDuration = 60;
@@ -88,7 +88,7 @@ ${objection}`,
       decisionId: decision.id,
       objection,
       revisedDecision: asDecision(parsed.decision, asDecision(decision.decision)),
-      revisedThesis: typeof parsed.thesis === "string" ? parsed.thesis : "The committee was unable to process this objection.",
+      revisedThesis: typeof parsed.thesis === "string" ? stripMarkdown(parsed.thesis) : "The committee was unable to process this objection.",
       revisedConfidence,
     },
   });

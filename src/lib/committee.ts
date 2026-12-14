@@ -47,3 +47,12 @@ export function asDecision(value: unknown, fallback: DecisionValue = "WATCH"): D
   const v = typeof value === "string" ? value.trim().toUpperCase() : "";
   return (DECISIONS as readonly string[]).includes(v) ? (v as DecisionValue) : fallback;
 }
+
+/** Fact-sheet note used when the financial data provider is down or out of quota. */
+export const FINANCIALS_UNAVAILABLE_NOTE =
+  "Financial figures are temporarily unavailable from our data provider, so this analysis relies on news only.";
+
+/** Remove Markdown emphasis/heading markers that some models add despite instructions. */
+export function stripMarkdown(text: string): string {
+  return (text ?? "").replace(/\*\*(.+?)\*\*/g, "$1").replace(/__(.+?)__/g, "$1").replace(/^#{1,6}\s+/gm, "");
+}
