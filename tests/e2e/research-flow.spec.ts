@@ -29,8 +29,12 @@ test.describe("research flow (recorded AI responses)", () => {
     await expect(page.getByText("Bull case: reasons to invest")).toBeVisible();
     await expect(page.getByText("Bear case: reasons to be cautious")).toBeVisible();
     await expect(page.getByText("Valuation is stretched")).toBeVisible();
-    const citation = page.locator("span[title*='Market cap']").first();
-    await expect(citation).toHaveText("F1");
+    // Tapping a citation reveals the fact and its source (works on touch and keyboard, not just hover)
+    const citation = page.getByRole("button", { name: "Fact F1: show source" }).first();
+    await citation.click();
+    await expect(page.getByRole("note").filter({ hasText: "Market cap: $3.20T (source: FMP financial data)" })).toBeVisible();
+    await page.getByRole("button", { name: "Fact F1: hide source" }).first().click();
+    await expect(page.getByRole("note")).toHaveCount(0);
 
     // Fact sheet explains jargon
     await page.getByText(/Fact sheet \(4 verified facts\)/).click();

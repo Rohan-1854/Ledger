@@ -40,28 +40,48 @@ export function CitedText({ text, factMap }: { text: string; factMap: Record<str
     <>
       {parts.map((part, i) => {
         const match = part.match(/^\[(F\d+)\]$/);
-        if (match) {
-          const fact = factMap[match[1]];
-          return (
-            <span
-              key={i}
-              title={fact ? `${fact.statement} (source: ${fact.source})` : "Fact not found"}
-              className="font-mono-data"
-              style={{
-                fontSize: 11,
-                padding: "1px 5px",
-                borderRadius: 3,
-                border: "1px solid var(--ledger-text-muted)",
-                color: "var(--ledger-text-muted)",
-                cursor: "help",
-              }}
-            >
-              {match[1]}
-            </span>
-          );
-        }
+        if (match) return <CitationChip key={i} id={match[1]} fact={factMap[match[1]]} />;
         return <span key={i}>{part}</span>;
       })}
+    </>
+  );
+}
+
+/** A clickable [F#] chip: tap or press it to see the fact and its source (hover alone fails on phones). */
+function CitationChip({ id, fact }: { id: string; fact?: Fact }) {
+  const [open, setOpen] = useState(false);
+  const detail = fact ? `${fact.statement} (source: ${fact.source})` : "This fact isn't in the fact sheet.";
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-label={`Fact ${id}: ${open ? "hide" : "show"} source`}
+        title={detail}
+        className="font-mono-data"
+        style={{
+          fontSize: 11,
+          padding: "1px 5px",
+          borderRadius: 3,
+          border: `1px solid ${open ? "var(--ledger-text)" : "var(--ledger-text-muted)"}`,
+          color: open ? "var(--ledger-text)" : "var(--ledger-text-muted)",
+          background: "transparent",
+          cursor: "pointer",
+          verticalAlign: "baseline",
+        }}
+      >
+        {id}
+      </button>
+      {open && (
+        <span
+          role="note"
+          className="block my-1.5 rounded-md px-3 py-2 text-[13px]"
+          style={{ background: "var(--ledger-panel)", border: "1px solid var(--ledger-hairline)", color: "var(--ledger-text-muted)" }}
+        >
+          <strong style={{ color: "var(--ledger-text)" }}>{id}:</strong> {detail}
+        </span>
+      )}
     </>
   );
 }
