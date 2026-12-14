@@ -48,3 +48,7 @@ prisma/*.db
 dev.db
 .vercel
 .env*
+
+# test output
+/playwright-report/
+/test-results/

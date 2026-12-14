@@ -60,10 +60,10 @@ export default function InvestmentMemo({ decision }: { decision: FullDecision })
           <p className="font-mono-data" style={{ fontSize: 11, letterSpacing: "0.1em", color: "var(--ledger-text-muted)", textTransform: "uppercase", margin: 0 }}>
             Confidential case file &middot; {new Date(decision.createdAt).toLocaleDateString()}
           </p>
-          <p className="font-case" style={{ fontSize: 22, fontWeight: 500, margin: "4px 0 0", color: "var(--ledger-text)" }}>
+          <h2 className="font-case" style={{ fontSize: 22, fontWeight: 500, margin: "4px 0 0", color: "var(--ledger-text)" }}>
             {decision.companyName}
             {decision.ticker ? ` (${decision.ticker})` : ""}
-          </p>
+          </h2>
         </div>
         <div className="flex items-center gap-3 flex-wrap">
           <ShareButton id={decision.id} />

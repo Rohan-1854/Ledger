@@ -74,7 +74,10 @@ export default function Home() {
     abortRef.current = ctrl;
 
     setState({ ...initialGraphState, companyName, ticker, isRunning: true });
-    setTimeout(() => resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    setTimeout(() => {
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      resultRef.current?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+    }, 50);
 
     try {
       const res = await fetch("/api/research", {
@@ -173,10 +176,21 @@ export default function Home() {
 
         {state.isRunning && (
           <div role="status" aria-live="polite" className="flex flex-col gap-2">
-            <div className="flex justify-between gap-3 font-mono-data" style={{ fontSize: 12, color: "var(--ledger-text-muted)" }}>
+            <div className="flex justify-between items-center gap-3 flex-wrap font-mono-data" style={{ fontSize: 12, color: "var(--ledger-text-muted)" }}>
               <span>{progressText}</span>
-              <span>
+              <span className="flex items-center gap-3">
                 Step {Math.min(doneCount + 1, PIPELINE_NODES.length)} of {PIPELINE_NODES.length} &middot; usually under a minute
+                {/* The page scrolls to the results when a run starts, taking the search bar's Stop
+                    button off-screen, so offer one right here too. */}
+                <button
+                  type="button"
+                  onClick={cancel}
+                  aria-label="Stop analysis"
+                  className="px-2.5 py-1 rounded-md"
+                  style={{ border: "1px solid var(--ledger-pass)", color: "var(--ledger-pass)", background: "transparent", fontSize: 11 }}
+                >
+                  Stop
+                </button>
               </span>
             </div>
             <div style={{ height: 3, borderRadius: 2, background: "var(--ledger-hairline)", overflow: "hidden" }}>

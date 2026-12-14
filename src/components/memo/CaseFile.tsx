@@ -61,10 +61,10 @@ export default function CaseFile({ companyName, ticker: tickerProp, nodeOutputs,
           <p className="font-mono-data" style={{ fontSize: 11, letterSpacing: "0.1em", color: "var(--ledger-text-muted)", textTransform: "uppercase", margin: 0 }}>
             Confidential case file &middot; Entry No. {entryNumber}
           </p>
-          <p className="font-case" style={{ fontSize: 22, fontWeight: 500, margin: "4px 0 0", color: "var(--ledger-text)" }}>
+          <h2 className="font-case" style={{ fontSize: 22, fontWeight: 500, margin: "4px 0 0", color: "var(--ledger-text)" }}>
             {companyName}
             {ticker ? ` (${ticker})` : ""}
-          </p>
+          </h2>
         </div>
         <div className="flex items-center gap-3 flex-wrap">
           {finalDecision && <ShareButton id={finalDecision.id} />}
