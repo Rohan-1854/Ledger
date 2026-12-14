@@ -13,10 +13,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 async function main() {
-  const url = process.env.DATABASE_URL;
-  if (!url) throw new Error("DATABASE_URL is not set");
+  const url = process.env.TURSO_DATABASE_URL || process.env.DATABASE_URL;
+  if (!url) throw new Error("DATABASE_URL (or TURSO_DATABASE_URL) is not set");
+  const authToken = process.env.TURSO_AUTH_TOKEN || process.env.DATABASE_AUTH_TOKEN || undefined;
+  console.log(`Migrating ${url.startsWith("file:") ? url : new URL(url).host}`);
 
-  const db = createClient({ url, authToken: process.env.DATABASE_AUTH_TOKEN || undefined });
+  const db = createClient({ url, authToken });
   await db.execute(
     `CREATE TABLE IF NOT EXISTS "_ledger_migrations" ("name" TEXT PRIMARY KEY, "appliedAt" TEXT NOT NULL)`
   );

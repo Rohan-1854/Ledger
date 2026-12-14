@@ -6,8 +6,9 @@ import { PrismaLibSql } from "@prisma/adapter-libsql";
 // what makes the Track Record persist on serverless platforms like Vercel.
 function createClient() {
   const adapter = new PrismaLibSql({
-    url: process.env.DATABASE_URL ?? "file:./dev.db",
-    authToken: process.env.DATABASE_AUTH_TOKEN || undefined,
+    // TURSO_* are what the Vercel Marketplace Turso integration injects.
+    url: process.env.TURSO_DATABASE_URL || process.env.DATABASE_URL || "file:./dev.db",
+    authToken: process.env.TURSO_AUTH_TOKEN || process.env.DATABASE_AUTH_TOKEN || undefined,
   });
   return new PrismaClient({ adapter });
 }
