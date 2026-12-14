@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import type { Fact } from "@/lib/committee";
 
 export type { Fact };
@@ -78,4 +79,124 @@ export function hashCode(str: string): number {
     hash |= 0;
   }
   return hash;
+}
+
+// ---------- Plain-English layer for non-investors ----------
+
+const VERDICT_MEANING: Record<string, string> = {
+  INVEST: "The committee thinks this looks like a good opportunity right now.",
+  PASS: "The committee thinks the risks outweigh the upside right now.",
+  WATCH: "The committee sees good and bad signals. Worth keeping an eye on, but not a clear yes yet.",
+};
+
+function confidenceMeaning(confidence: number): string {
+  if (confidence >= 75) return "the research was thorough and there were few red flags";
+  if (confidence >= 60) return "the research was reasonably solid, with some gaps or concerns";
+  return "the data was limited or several concerns were flagged, so treat this as a rough read";
+}
+
+export function PlainSummary({
+  decision,
+  confidence,
+  summary,
+}: {
+  decision: string;
+  confidence: number;
+  summary?: string;
+}) {
+  const stamp = STAMP_META[decision] ?? STAMP_META.WATCH;
+  return (
+    <div
+      style={{
+        background: "var(--ledger-bg)",
+        border: `1px solid ${stamp.color}`,
+        borderLeftWidth: 4,
+        borderRadius: 6,
+        padding: "14px 16px",
+        marginBottom: 20,
+      }}
+    >
+      <p className="font-mono-data" style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.06em", color: stamp.color, margin: "0 0 6px" }}>
+        The short version
+      </p>
+      <p style={{ fontSize: 15, lineHeight: 1.6, color: "var(--ledger-text)", margin: 0, fontWeight: 500 }}>
+        {VERDICT_MEANING[decision] ?? VERDICT_MEANING.WATCH}
+      </p>
+      {summary && (
+        <p style={{ fontSize: 14, lineHeight: 1.65, color: "var(--ledger-text)", margin: "8px 0 0" }}>{summary}</p>
+      )}
+      <p style={{ fontSize: 12, lineHeight: 1.5, color: "var(--ledger-text-muted)", margin: "8px 0 0" }}>
+        {confidence}% confidence: {confidenceMeaning(confidence)}. This is an AI research summary, not financial advice.
+      </p>
+    </div>
+  );
+}
+
+// Everyday-language explanations for the numeric facts the Fact Extractor produces.
+const GLOSSARY: { match: RegExp; text: string }[] = [
+  { match: /^Market cap/i, text: "What the whole company is worth on the stock market (share price × number of shares)." },
+  { match: /^Stock price/i, text: "Price of one share today. The 52-week range is the lowest and highest price over the past year." },
+  { match: /^Beta/i, text: "How jumpy the stock is versus the overall market. 1 = moves with the market; 2 = swings about twice as much." },
+  { match: /^P\/E/i, text: "Price ÷ yearly profit per share. Higher means investors are paying more for each $1 of profit (often ~15-25 is typical)." },
+  { match: /^Net profit margin/i, text: "How many cents of profit the company keeps from each $1 of sales." },
+  { match: /^Debt-to-equity/i, text: "How much the company has borrowed compared to what it owns. Higher means more debt risk." },
+  { match: /^Current ratio/i, text: "Can it pay its short-term bills? Above 1 means it has more short-term assets than debts due." },
+  { match: /^Revenue growth/i, text: "How much total sales grew (or shrank) compared to last year." },
+  { match: /^Net income growth/i, text: "How much profit grew (or shrank) compared to last year." },
+  { match: /^Free cash flow growth/i, text: "Change in cash left over after running the business and investing in it, versus last year." },
+];
+
+export function explainFact(statement: string): string | null {
+  return GLOSSARY.find((g) => g.match.test(statement))?.text ?? null;
+}
+
+export function FactList({ factSheet }: { factSheet: Fact[] }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
+      {factSheet.map((f) => {
+        const help = explainFact(f.statement);
+        return (
+          <div key={f.id} style={{ fontSize: 12, color: "var(--ledger-text-muted)", display: "flex", gap: 8 }}>
+            <span className="font-mono-data" style={{ color: "var(--ledger-text)", flexShrink: 0 }}>[{f.id}]</span>
+            <span>
+              {f.statement} <span style={{ opacity: 0.7 }}>({f.source})</span>
+              {help && (
+                <span style={{ display: "block", fontStyle: "italic", opacity: 0.85, marginTop: 2 }}>
+                  What this means: {help}
+                </span>
+              )}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function ShareButton({ id }: { id: string | null | undefined }) {
+  const [copied, setCopied] = useState(false);
+  if (!id) return null;
+  const share = async () => {
+    const url = `${window.location.origin}/?case=${encodeURIComponent(id)}`;
+    try {
+      if (navigator.share && /Mobi|Android/i.test(navigator.userAgent)) {
+        await navigator.share({ title: "Ledger case file", url });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      window.prompt("Copy this link:", url);
+    }
+  };
+  return (
+    <button
+      onClick={share}
+      className="font-mono-data text-xs px-3 py-1.5 rounded-md"
+      style={{ border: "1px solid var(--ledger-hairline)", color: "var(--ledger-text-muted)", background: "var(--ledger-bg)" }}
+    >
+      {copied ? "Link copied ✓" : "Share link"}
+    </button>
+  );
 }

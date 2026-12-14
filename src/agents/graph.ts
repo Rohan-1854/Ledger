@@ -2,7 +2,8 @@
 import { askLLM, tavilyClient } from "@/lib/clients";
 import { getFinancials, type FinancialData } from "@/lib/financials";
 import { getFilings } from "@/lib/filings";
-import { formatFactSheet, citationCoverage, computeConfidence, safeJsonParse } from "@/lib/committee";
+import { formatFactSheet, citationCoverage, unknownCitations, computeConfidence, safeJsonParse, asDecision } from "@/lib/committee";
+import { resolveTicker } from "@/lib/symbol";
 
 // ---------- State Definition ----------
 const LedgerAnnotation = Annotation.Root({
@@ -38,6 +39,7 @@ const LedgerAnnotation = Annotation.Root({
   }),
   confidence: Annotation<number>({ reducer: (_, next) => next, default: () => 0 }),
   thesis: Annotation<string>({ reducer: (_, next) => next, default: () => "" }),
+  plainSummary: Annotation<string>({ reducer: (_, next) => next, default: () => "" }),
   catalysts: Annotation<string[]>({ reducer: (_, next) => next, default: () => [] }),
   sources: Annotation<{ title: string; url: string }[]>({
     reducer: (_, next) => next,
@@ -51,12 +53,23 @@ type State = LedgerState;
 // ---------- Node 1: Data Collector ----------
 async function dataCollector(state: State) {
   const query = state.needsMoreResearch
-    ? `${state.companyName} latest earnings risks controversy 2026`
+    ? `${state.companyName} latest earnings risks controversy ${new Date().getFullYear()}`
     : `${state.companyName} investment overview news`;
 
+  // Most people don't know tickers: look one up from the company name on the first pass.
+  // Private companies simply won't match, and the pipeline continues on news alone.
+  let ticker = state.ticker;
+  if (!ticker && state.researchLoopCount === 0) {
+    ticker = (await resolveTicker(state.companyName))?.symbol;
+  }
+
+  // Each source fails independently: one flaky API shouldn't sink the whole run.
   const [newsRes, financials, filings] = await Promise.all([
-    tavilyClient.search(query, { max_results: 6, include_raw_content: false }),
-    state.ticker ? getFinancials(state.ticker) : Promise.resolve(null),
+    tavilyClient.search(query, { max_results: 6, include_raw_content: false }).catch((err: unknown) => {
+      console.error("Tavily search failed:", err);
+      return null;
+    }),
+    ticker ? getFinancials(ticker) : Promise.resolve(null),
     getFilings(state.companyName),
   ]);
 
@@ -67,6 +80,7 @@ async function dataCollector(state: State) {
   }));
 
   return {
+    ticker,
     newsResults: dedupeByUrl([...state.newsResults, ...newsResults]),
     financialData: financials ?? state.financialData,
     filingsData: dedupeByUrl([...state.filingsData, ...filings]),
@@ -178,7 +192,14 @@ Respond ONLY in JSON: { "flags": string[], "dataIsThin": boolean }.
   });
 
   const parsed = safeJsonParse(raw, { flags: [] as string[], dataIsThin: false });
-  const flags = [...(parsed.flags ?? [])];
+  const flags = (Array.isArray(parsed.flags) ? parsed.flags : []).slice(0, 4);
+
+  // Deterministic check that every cited [F#] actually exists in the Fact Sheet.
+  const validIds = new Set(state.factSheet.map((f) => f.id));
+  const phantom = [
+    ...new Set([...unknownCitations(state.bullCase, validIds), ...unknownCitations(state.bearCase, validIds)]),
+  ];
+  if (phantom.length) flags.push(`Cites facts that don't exist: ${phantom.join(", ")}`);
 
   if (bullCitationRatio < 0.5) flags.push("Bull case has weak fact-sheet citation coverage");
   if (bearCitationRatio < 0.5) flags.push("Bear case has weak fact-sheet citation coverage");
@@ -212,9 +233,13 @@ risk flags, and macro context. Respond ONLY in JSON with this exact shape:
 {
   "decision": "INVEST" | "PASS" | "WATCH",
   "thesis": string (3-4 sentences, your own synthesized reasoning, citing fact IDs like [F2] where relevant),
-  "catalysts": string[] (max 3, specific near-term events/triggers that would move this decision)
+  "catalysts": string[] (max 3, specific near-term events/triggers that would move this decision),
+  "plainSummary": string (2-3 short sentences for someone who has never invested: what the company does,
+    the main reason for the verdict, and the biggest risk. No jargon, no fact IDs, no ratios; explain any
+    number in everyday words, e.g. "the stock is priced very high compared to the profit it makes")
 }
-Do not include a confidence number, it will be computed separately.`,
+Do not include a confidence number, it will be computed separately.
+Today's date is ${new Date().toISOString().slice(0, 10)}: catalysts must be upcoming events, never past ones.`,
     user: `Company: ${state.companyName}
 
 Fact Sheet:
@@ -239,6 +264,7 @@ ${state.macroContext}`,
     decision: "WATCH" as const,
     thesis: "Insufficient data to reach a confident synthesis.",
     catalysts: [] as string[],
+    plainSummary: "",
   });
 
   const confidence = computeConfidence(dataCompleteness, state.riskFlags.length);
@@ -249,10 +275,11 @@ ${state.macroContext}`,
   ]);
 
   return {
-    decision: parsed.decision,
+    decision: asDecision(parsed.decision),
     confidence,
-    thesis: parsed.thesis,
-    catalysts: parsed.catalysts,
+    thesis: typeof parsed.thesis === "string" ? parsed.thesis : "",
+    plainSummary: typeof parsed.plainSummary === "string" ? parsed.plainSummary : "",
+    catalysts: (Array.isArray(parsed.catalysts) ? parsed.catalysts : []).slice(0, 3),
     sources,
   };
 }

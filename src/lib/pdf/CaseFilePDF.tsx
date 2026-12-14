@@ -62,6 +62,7 @@ export type CaseFilePDFProps = {
   decision: "INVEST" | "PASS" | "WATCH";
   confidence: number;
   thesis: string;
+  plainSummary?: string;
   bullCase: string;
   bearCase: string;
   riskFlags: string[];
@@ -105,6 +106,13 @@ export function CaseFilePDF(props: CaseFilePDFProps) {
           </View>
           <Text style={stampStyle(stampColor)}>{props.decision}</Text>
         </View>
+
+        {props.plainSummary ? (
+          <View style={styles.section}>
+            <Text style={[styles.sectionLabel, { color: stampColor }]}>The short version</Text>
+            <Text style={styles.body}>{props.plainSummary}</Text>
+          </View>
+        ) : null}
 
         <View style={styles.section}>
           <Text style={[styles.sectionLabel, { color: COLORS.muted }]}>

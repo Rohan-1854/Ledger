@@ -31,13 +31,13 @@ export default function Hero() {
         </p>
         <ThemeToggle />
       </div>
-      <h1 className="font-case" style={{ fontSize: 32, fontWeight: 500, color: "var(--ledger-text)", margin: "6px 0 10px" }}>
+      <h1 className="font-case text-2xl sm:text-[32px]" style={{ fontWeight: 500, color: "var(--ledger-text)", margin: "6px 0 10px" }}>
         Ledger convenes an investment committee for any company you name.
       </h1>
       <p style={{ fontSize: 15, lineHeight: 1.7, color: "var(--ledger-text-muted)", maxWidth: 640, margin: "0 0 16px" }}>
-        Six analysts debate in real time: a Bull and a Bear argue opposing cases from a verified fact
-        sheet, a Risk Officer checks their citations, a Macro Strategist adds context, and a Chief
-        Investment Officer delivers the final call. Every claim traces back to a source you can check.
+        Type any company and, in about a minute, a team of AI analysts researches it live, argues for
+        and against it, and tells you in plain English whether it looks like a buy, a pass, or one to
+        watch. Every claim links back to a source you can check. No finance background needed.
       </p>
 
       <div className="flex items-center gap-2 flex-wrap" style={{ marginBottom: 4 }}>

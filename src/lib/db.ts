@@ -1,5 +1,19 @@
 ﻿import { PrismaClient } from "@/generated/prisma/client";
-import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
+import { PrismaLibSql } from "@prisma/adapter-libsql";
 
-const adapter = new PrismaBetterSqlite3({ url: process.env.DATABASE_URL! });
-export const prisma = new PrismaClient({ adapter });
+// libSQL works with both a local SQLite file (DATABASE_URL="file:./dev.db") and a hosted
+// Turso database (DATABASE_URL="libsql://…", DATABASE_AUTH_TOKEN="…"). The hosted option is
+// what makes the Track Record persist on serverless platforms like Vercel.
+function createClient() {
+  const adapter = new PrismaLibSql({
+    url: process.env.DATABASE_URL ?? "file:./dev.db",
+    authToken: process.env.DATABASE_AUTH_TOKEN || undefined,
+  });
+  return new PrismaClient({ adapter });
+}
+
+// Reuse one client across hot reloads in dev instead of opening a new connection each time.
+const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
+export const prisma = globalForPrisma.prisma ?? createClient();
+if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
+

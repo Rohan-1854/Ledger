@@ -6,6 +6,7 @@ export type FilingItem = { title: string; url: string; snippet: string };
 export type SourceItem = { title: string; url: string };
 
 export type DataCollectorOutput = {
+  ticker?: string;
   newsResults: NewsItem[];
   financialData: FinancialData | null;
   filingsData: FilingItem[];
@@ -20,6 +21,7 @@ export type CioOutput = {
   decision: "INVEST" | "PASS" | "WATCH";
   confidence: number;
   thesis: string;
+  plainSummary?: string;
   catalysts: string[];
   sources: SourceItem[];
 };
@@ -35,7 +37,7 @@ export type NodeOutputMap = {
 };
 
 export type NodeOutputs = Partial<NodeOutputMap>;
-export type Verdict = CioOutput & { id: string | null };
+export type Verdict = CioOutput & { id: string | null; ticker?: string | null };
 
 export const PIPELINE_NODES = [
   "dataCollector",
