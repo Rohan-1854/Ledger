@@ -35,21 +35,36 @@ npm install
    * TAVILY\_API\_KEY      — free tier at https://tavily.com (1,000 searches/month)
    * FMP\_API\_KEY         — free tier at https://financialmodelingprep.com
    * DATABASE\_URL        — leave as file:./dev.db for local SQLite
-3. Set up the local database:
-npx prisma migrate dev --name init
-npx prisma generate
+   * GROQ\_MODEL          — optional; defaults to openai/gpt-oss-120b, falling back automatically
+     if Groq retires a model
+3. Set up the database (works for both the local file and a hosted Turso DB):
+npm run db:migrate
 4. Run the dev server:
 npm run dev
 (Both `dev` and `build` pass `--webpack` instead of using Turbopack, due to a known Windows-specific
 Turbopack + Tailwind v4 / next/font bug that breaks glob and font resolution; Webpack avoids it
 entirely with no functional downside at this project size.)
-5. Open http://localhost:3000, enter a company name (and optionally a ticker for public
-companies), and click "Run research."
+5. Open http://localhost:3000, type a company name (the ticker is looked up for you), and click
+"Analyze."
+
+### Deploying (Vercel + Turso)
+
+SQLite files don't persist on serverless hosts, so production uses a free hosted
+[Turso](https://turso.tech) database (libSQL, SQLite-compatible):
+
+1. `turso db create ledger` then `turso db show ledger --url` and `turso db tokens create ledger`
+2. In Vercel → Project → Settings → Environment Variables, set `DATABASE_URL` (the `libsql://…`
+   URL), `DATABASE_AUTH_TOKEN`, plus `GROQ_API_KEY`, `TAVILY_API_KEY`, `FMP_API_KEY`.
+3. Create the tables once from your machine:
+   `DATABASE_URL=libsql://… DATABASE_AUTH_TOKEN=… npm run db:migrate`
+4. Redeploy.
+
+If the database is unreachable, research still works; only the Track Record is hidden.
 
 ## How it works
 
 Architecture: Next.js (App Router) for both frontend and backend, LangGraph.js for orchestration,
-Groq (Llama 3.3 70B) as the LLM, Tavily for web search, Financial Modeling Prep for fundamentals,
+Groq (gpt-oss-120b by default, configurable) as the LLM, Tavily for web search, Financial Modeling Prep for fundamentals,
 and SEC EDGAR's full-text search API for filings. Results stream to the browser via Server-Sent
 Events so the UI updates node-by-node instead of waiting for the whole pipeline to finish.
 
@@ -65,6 +80,24 @@ node can be clicked to open an inspector drawer showing that agent's raw output.
 component (src/components/memo/CaseFile.tsx) presents the verdict as a progressively-declassified
 document — each section starts redacted and reveals itself as that agent finishes, with the final
 decision landing as a rubber-stamp badge.
+
+Built for non-investors:
+* **No ticker needed**: type "Coca-Cola" or "Google" and the company is looked up automatically
+(src/lib/symbol.ts), with live autocomplete as you type. ETFs, OTC shells and look-alike names are
+filtered out, and private companies (OpenAI, Stripe) correctly run on news alone.
+* **"The short version"**: every verdict opens with a jargon-free summary and an explanation of
+what the confidence score means. Each financial fact (P/E, beta, margins…) carries a one-line
+"What this means" note.
+* **Shareable links**: "Share link" copies a `/?case=<id>` URL that opens that case file for anyone.
+* Plain progress messages ("Step 3 of 7: The skeptic is building the case against…"), a Stop
+button, one-click example companies, and friendly, retryable error messages.
+
+Reliability and safety:
+* Per-IP rate limits on research, challenge and search, so a public deployment can't drain API quotas.
+* Input validation; the LLM's verdict is coerced to INVEST/PASS/WATCH; one failing data source
+no longer sinks the run.
+* The Risk Officer also flags citations to fact IDs that don't exist in the Fact Sheet.
+* Automatic Groq model fallback (a retired model previously broke every run).
 
 Interactive features:
 * **Download PDF** — any completed Case File exports to a styled PDF (src/lib/pdf/CaseFilePDF.tsx),
@@ -111,10 +144,8 @@ available in the chat transcript / terminal logs included with this submission.
 
 ## What I would improve with more time
 
-* Swap SQLite for Turso (hosted, libSQL-compatible) so the Track Record dashboard persists across
-serverless deployments on Vercel.
-* Let the Risk Officer's citation check also verify that a cited fact ID actually exists in the
-Fact Sheet (currently it only checks presence of a \[F#]-shaped token, not that the ID resolves).
+* Move the in-memory rate limiter to a shared store (e.g. Upstash Redis) so limits hold across
+serverless instances.
 * Cache/dedupe identical company requests within a short window to reduce redundant API calls.
 * Stream the CIO's re-deliberation during a "Challenge" the same way the initial run streams,
 rather than returning the revised verdict in a single response.

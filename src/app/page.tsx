@@ -1,12 +1,20 @@
 "use client";
 
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback, useMemo, useRef, useEffect } from "react";
 import ResearchFloor from "@/components/graph/ResearchFloor";
-import { deriveNodeStatuses, type NodeOutputs, type PipelineNode, type Verdict } from "@/components/graph/pipeline";
+import {
+  deriveNodeStatuses,
+  PIPELINE_NODES,
+  type NodeOutputs,
+  type PipelineNode,
+  type Verdict,
+} from "@/components/graph/pipeline";
 import CaseFile from "@/components/memo/CaseFile";
 import Hero from "@/components/layout/Hero";
 import Footer from "@/components/layout/Footer";
+import CompanySearch from "@/components/layout/CompanySearch";
 import TrackRecord from "@/components/track-record/TrackRecord";
+import CaseDetailModal from "@/components/track-record/CaseDetailModal";
 
 export type GraphState = {
   companyName: string;
@@ -26,37 +34,66 @@ const initialGraphState: GraphState = {
   isRunning: false,
 };
 
+// What each agent is doing, in everyday words, for the progress line.
+const STEP_LABEL: Record<PipelineNode, string> = {
+  dataCollector: "Gathering the latest news, financials and filings…",
+  factExtractor: "Pulling out verifiable facts…",
+  bullAgent: "The optimist is building the case to invest…",
+  bearAgent: "The skeptic is building the case against…",
+  riskOfficer: "Checking that every claim is backed by a fact…",
+  macroStrategist: "Adding big-picture industry context…",
+  cio: "The chief investment officer is making the final call…",
+};
+
 export default function Home() {
-  const [companyInput, setCompanyInput] = useState("");
-  const [tickerInput, setTickerInput] = useState("");
   const [state, setState] = useState<GraphState>(initialGraphState);
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
+  const [sharedCaseId, setSharedCaseId] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const resultRef = useRef<HTMLDivElement | null>(null);
 
-  const runResearch = useCallback(async () => {
-    if (!companyInput.trim()) return;
+  // Open a case shared via a link like /?case=<id>
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("case");
+    if (id) setSharedCaseId(id);
+  }, []);
 
-    setState({
-      ...initialGraphState,
-      companyName: companyInput,
-      ticker: tickerInput,
-      isRunning: true,
-    });
+  const closeSharedCase = useCallback(() => {
+    setSharedCaseId(null);
+    window.history.replaceState(null, "", window.location.pathname);
+  }, []);
+
+  const cancel = useCallback(() => {
+    abortRef.current?.abort();
+    setState((prev) => ({ ...prev, isRunning: false, error: prev.finalDecision ? null : "Stopped." }));
+  }, []);
+
+  const runResearch = useCallback(async (companyName: string, ticker: string) => {
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+
+    setState({ ...initialGraphState, companyName, ticker, isRunning: true });
+    setTimeout(() => resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
 
     try {
       const res = await fetch("/api/research", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          companyName: companyInput,
-          ticker: tickerInput || undefined,
-        }),
+        body: JSON.stringify({ companyName, ticker: ticker || undefined }),
+        signal: ctrl.signal,
       });
 
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        throw new Error(data?.error ?? `The server responded with an error (${res.status}).`);
+      }
       if (!res.body) throw new Error("No response stream");
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
+      let finished = false;
 
       while (true) {
         const { done, value } = await reader.read();
@@ -75,7 +112,12 @@ export default function Home() {
           if (!eventLine || !dataLine) continue;
 
           const eventType = eventLine.replace("event:", "").trim();
-          const data: unknown = JSON.parse(dataLine.replace("data:", "").trim());
+          let data: unknown;
+          try {
+            data = JSON.parse(dataLine.slice("data:".length).trim());
+          } catch {
+            continue;
+          }
 
           if (eventType === "node_update") {
             const { node, output } = data as { node: PipelineNode; output: unknown };
@@ -84,30 +126,31 @@ export default function Home() {
               nodeOutputs: { ...prev.nodeOutputs, [node]: output } as NodeOutputs,
             }));
           } else if (eventType === "complete") {
-            setState((prev) => ({
-              ...prev,
-              finalDecision: data as Verdict,
-              isRunning: false,
-            }));
+            finished = true;
+            setState((prev) => ({ ...prev, finalDecision: data as Verdict, isRunning: false }));
             setHistoryRefreshKey((k) => k + 1);
           } else if (eventType === "error") {
+            finished = true;
             const { message } = data as { message: string };
-            setState((prev) => ({
-              ...prev,
-              error: message,
-              isRunning: false,
-            }));
+            setState((prev) => ({ ...prev, error: message, isRunning: false }));
           }
         }
       }
+
+      if (!finished) {
+        throw new Error("The connection dropped before the committee finished. Please try again.");
+      }
     } catch (err) {
+      if (ctrl.signal.aborted) return;
       setState((prev) => ({
         ...prev,
-        error: err instanceof Error ? err.message : "Something went wrong",
+        error: err instanceof Error && err.message !== "Failed to fetch"
+          ? err.message
+          : "Couldn't reach the server. Check your internet connection and try again.",
         isRunning: false,
       }));
     }
-  }, [companyInput, tickerInput]);
+  }, []);
 
   const hasStarted = state.isRunning || state.finalDecision || state.error;
   const nodeStatuses = useMemo(
@@ -115,69 +158,58 @@ export default function Home() {
     [state.nodeOutputs, state.isRunning]
   );
 
+  const doneCount = PIPELINE_NODES.filter((n) => nodeStatuses[n] === "done").length;
+  const activeNodes = PIPELINE_NODES.filter((n) => nodeStatuses[n] === "active");
+  const progressText = activeNodes.length ? STEP_LABEL[activeNodes[activeNodes.length - 1]] : "Starting…";
+
   return (
-    <main className="flex-1 flex flex-col items-center px-6 py-10" style={{ background: "var(--ledger-bg)" }}>
+    <main className="flex-1 flex flex-col items-center px-4 sm:px-6 py-10" style={{ background: "var(--ledger-bg)" }}>
       <div className="w-full max-w-5xl flex flex-col gap-8">
         <Hero />
 
-        <div className="flex gap-3 items-end flex-wrap">
-          <div className="flex flex-col gap-1 flex-1 min-w-[220px]">
-            <label className="font-mono-data text-xs uppercase tracking-wide" style={{ color: "var(--ledger-text-muted)" }}>
-              Company name
-            </label>
-            <input
-              value={companyInput}
-              onChange={(e) => setCompanyInput(e.target.value)}
-              placeholder="e.g. Tesla"
-              className="px-3 py-2 rounded-md outline-none font-mono-data text-sm"
-              style={{
-                background: "var(--ledger-panel)",
-                border: "1px solid var(--ledger-hairline)",
-                color: "var(--ledger-text)",
-              }}
-              disabled={state.isRunning}
-            />
-          </div>
-          <div className="flex flex-col gap-1 w-40">
-            <label className="font-mono-data text-xs uppercase tracking-wide" style={{ color: "var(--ledger-text-muted)" }}>
-              Ticker (optional)
-            </label>
-            <input
-              value={tickerInput}
-              onChange={(e) => setTickerInput(e.target.value.toUpperCase())}
-              placeholder="TSLA"
-              className="px-3 py-2 rounded-md outline-none font-mono-data text-sm"
-              style={{
-                background: "var(--ledger-panel)",
-                border: "1px solid var(--ledger-hairline)",
-                color: "var(--ledger-text)",
-              }}
-              disabled={state.isRunning}
-            />
-          </div>
-          <button
-            onClick={runResearch}
-            disabled={state.isRunning || !companyInput.trim()}
-            className="px-5 py-2 rounded-md font-mono-data text-sm font-medium disabled:opacity-40"
-            style={{ background: "var(--ledger-invest)", color: "#FBF8F0" }}
-          >
-            {state.isRunning ? "Deliberating…" : "Run research"}
-          </button>
-        </div>
+        <CompanySearch isRunning={state.isRunning} onRun={runResearch} onCancel={cancel} />
 
-        {hasStarted && (
-          <ResearchFloor
-            nodeStatuses={nodeStatuses}
-            nodeOutputs={state.nodeOutputs}
-          />
+        <div ref={resultRef} style={{ scrollMarginTop: 16 }} />
+
+        {state.isRunning && (
+          <div role="status" aria-live="polite" className="flex flex-col gap-2">
+            <div className="flex justify-between gap-3 font-mono-data" style={{ fontSize: 12, color: "var(--ledger-text-muted)" }}>
+              <span>{progressText}</span>
+              <span>
+                Step {Math.min(doneCount + 1, PIPELINE_NODES.length)} of {PIPELINE_NODES.length} &middot; usually under a minute
+              </span>
+            </div>
+            <div style={{ height: 3, borderRadius: 2, background: "var(--ledger-hairline)", overflow: "hidden" }}>
+              <div
+                style={{
+                  height: "100%",
+                  width: `${Math.max(4, (doneCount / PIPELINE_NODES.length) * 100)}%`,
+                  background: "var(--ledger-invest)",
+                  transition: "width 0.6s ease",
+                }}
+              />
+            </div>
+          </div>
         )}
+
+        {hasStarted && <ResearchFloor nodeStatuses={nodeStatuses} nodeOutputs={state.nodeOutputs} />}
 
         {state.error && (
           <div
-            className="p-4 rounded-md font-mono-data text-sm"
+            role="alert"
+            className="p-4 rounded-md text-sm flex items-center justify-between gap-3 flex-wrap"
             style={{ background: "var(--ledger-panel)", border: "1px solid var(--ledger-pass)", color: "var(--ledger-pass)" }}
           >
-            Error: {state.error}
+            <span>{state.error}</span>
+            {state.companyName && (
+              <button
+                onClick={() => runResearch(state.companyName, state.ticker)}
+                className="font-mono-data text-xs px-3 py-1.5 rounded-md"
+                style={{ border: "1px solid var(--ledger-pass)", color: "var(--ledger-pass)", background: "transparent" }}
+              >
+                Try again
+              </button>
+            )}
           </div>
         )}
 
@@ -194,6 +226,8 @@ export default function Home() {
 
         <Footer />
       </div>
+
+      {sharedCaseId && <CaseDetailModal id={sharedCaseId} onClose={closeSharedCase} />}
     </main>
   );
 }

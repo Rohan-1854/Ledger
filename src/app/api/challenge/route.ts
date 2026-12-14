@@ -1,9 +1,14 @@
 import { prisma } from "@/lib/db";
 import { askLLM } from "@/lib/clients";
-import { formatFactSheet, safeJsonParse, clampConfidence, type Fact } from "@/lib/committee";
+import { formatFactSheet, safeJsonParse, clampConfidence, asDecision, type Fact } from "@/lib/committee";
+import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
+
+export const maxDuration = 60;
 
 export async function POST(req: Request) {
-  const { decisionId, objection } = await req.json();
+  const body = await req.json().catch(() => null);
+  const decisionId = body?.decisionId;
+  const objection = body?.objection;
 
   if (!decisionId || typeof decisionId !== "string") {
     return Response.json({ error: "decisionId is required" }, { status: 400 });
@@ -14,6 +19,9 @@ export async function POST(req: Request) {
   if (objection.length > 600) {
     return Response.json({ error: "objection is too long (max 600 characters)" }, { status: 400 });
   }
+
+  const retryAfter = rateLimit(`challenge:${clientIp(req)}`, 10, 10 * 60 * 1000);
+  if (retryAfter !== null) return tooManyRequests(retryAfter);
 
   const decision = await prisma.investmentDecision.findUnique({ where: { id: decisionId } });
   if (!decision) {
@@ -62,15 +70,15 @@ ${objection}`,
     confidenceDelta: 0,
   });
 
-  const delta = Math.max(-15, Math.min(15, Math.round(parsed.confidenceDelta ?? 0)));
+  const delta = Math.max(-15, Math.min(15, Math.round(Number(parsed.confidenceDelta) || 0)));
   const revisedConfidence = clampConfidence(decision.confidence + delta);
 
   const challenge = await prisma.challenge.create({
     data: {
       decisionId: decision.id,
       objection,
-      revisedDecision: parsed.decision ?? decision.decision,
-      revisedThesis: parsed.thesis,
+      revisedDecision: asDecision(parsed.decision, asDecision(decision.decision)),
+      revisedThesis: typeof parsed.thesis === "string" ? parsed.thesis : "The committee was unable to process this objection.",
       revisedConfidence,
     },
   });

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CitedText, STAMP_META, factMapFrom, type Fact } from "./shared";
+import { CitedText, STAMP_META, factMapFrom, PlainSummary, FactList, ShareButton, type Fact } from "./shared";
 import ChallengeThread, { type ChallengeItem } from "./ChallengeThread";
 import { downloadCaseFilePDF } from "@/lib/pdf/CaseFilePDF";
 
@@ -12,6 +12,7 @@ export type FullDecision = {
   decision: "INVEST" | "PASS" | "WATCH";
   confidence: number;
   thesis: string;
+  plainSummary?: string;
   bullCase: string;
   bearCase: string;
   riskFlags: string[];
@@ -37,6 +38,7 @@ export default function InvestmentMemo({ decision }: { decision: FullDecision })
         decision: decision.decision,
         confidence: decision.confidence,
         thesis: decision.thesis,
+        plainSummary: decision.plainSummary,
         bullCase: decision.bullCase,
         bearCase: decision.bearCase,
         riskFlags: decision.riskFlags,
@@ -63,7 +65,8 @@ export default function InvestmentMemo({ decision }: { decision: FullDecision })
             {decision.ticker ? ` (${decision.ticker})` : ""}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
+          <ShareButton id={decision.id} />
           <button
             onClick={handleExport}
             disabled={exporting}
@@ -90,6 +93,8 @@ export default function InvestmentMemo({ decision }: { decision: FullDecision })
         </div>
       </div>
 
+      <PlainSummary decision={decision.decision} confidence={decision.confidence} summary={decision.plainSummary} />
+
       <div style={{ marginBottom: 20 }}>
         <p className="font-mono-data" style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--ledger-text-muted)", marginBottom: 8 }}>
           Committee verdict &middot; {decision.confidence}% confidence
@@ -101,7 +106,7 @@ export default function InvestmentMemo({ decision }: { decision: FullDecision })
 
       <div style={{ marginBottom: 20 }}>
         <p className="font-mono-data" style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--ledger-invest)", marginBottom: 8 }}>
-          Bull case
+          Bull case: reasons to invest
         </p>
         <p style={{ fontSize: 14, lineHeight: 1.7, color: "var(--ledger-text)" }}>
           <CitedText text={decision.bullCase} factMap={factMap} />
@@ -110,7 +115,7 @@ export default function InvestmentMemo({ decision }: { decision: FullDecision })
 
       <div style={{ marginBottom: 20 }}>
         <p className="font-mono-data" style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--ledger-pass)", marginBottom: 8 }}>
-          Bear case
+          Bear case: reasons to be cautious
         </p>
         <p style={{ fontSize: 14, lineHeight: 1.7, color: "var(--ledger-text)" }}>
           <CitedText text={decision.bearCase} factMap={factMap} />
@@ -154,14 +159,7 @@ export default function InvestmentMemo({ decision }: { decision: FullDecision })
           <summary className="font-mono-data" style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--ledger-text-muted)", cursor: "pointer" }}>
             Fact sheet ({decision.factSheet.length} verified facts)
           </summary>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 10 }}>
-            {decision.factSheet.map((f) => (
-              <div key={f.id} style={{ fontSize: 12, color: "var(--ledger-text-muted)", display: "flex", gap: 8 }}>
-                <span className="font-mono-data" style={{ color: "var(--ledger-text)", flexShrink: 0 }}>[{f.id}]</span>
-                <span>{f.statement} <span style={{ opacity: 0.7 }}>({f.source})</span></span>
-              </div>
-            ))}
-          </div>
+          <FactList factSheet={decision.factSheet} />
         </details>
       )}
 

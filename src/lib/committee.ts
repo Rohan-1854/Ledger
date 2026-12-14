@@ -15,6 +15,12 @@ export function citationCoverage(text: string): number {
   return citedSentences.length / sentences.length;
 }
 
+/** Fact IDs cited in `text` (e.g. "[F12]") that aren't in the Fact Sheet. */
+export function unknownCitations(text: string, validIds: Set<string>): string[] {
+  const cited = [...(text ?? "").matchAll(/\[(F\d+)\]/g)].map((m) => m[1]);
+  return [...new Set(cited.filter((id) => !validIds.has(id)))];
+}
+
 export function computeConfidence(dataCompleteness: number, riskFlagCount: number): number {
   const base = 50 + dataCompleteness * 35;
   const penalty = Math.min(riskFlagCount * 4, 25);
@@ -31,4 +37,13 @@ export function safeJsonParse<T>(raw: string, fallback: T): T {
   } catch {
     return fallback;
   }
+}
+
+export const DECISIONS = ["INVEST", "PASS", "WATCH"] as const;
+export type DecisionValue = (typeof DECISIONS)[number];
+
+/** Coerce an LLM-produced decision into a valid enum value. */
+export function asDecision(value: unknown, fallback: DecisionValue = "WATCH"): DecisionValue {
+  const v = typeof value === "string" ? value.trim().toUpperCase() : "";
+  return (DECISIONS as readonly string[]).includes(v) ? (v as DecisionValue) : fallback;
 }

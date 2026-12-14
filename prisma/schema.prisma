@@ -20,6 +20,7 @@ model InvestmentDecision {
   confidence  Int      // 0-100
 
   thesis      String   // CIO's final synthesized reasoning
+  plainSummary String  @default("") // jargon-free summary for non-investors
   bullCase    String   // Bull agent's argument
   bearCase    String   // Bear agent's argument
   riskFlags   String   // JSON-stringified array of risk officer's flags

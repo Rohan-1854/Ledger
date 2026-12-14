@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CitedText, Reveal, RedactionBars, STAMP_META, factMapFrom, hashCode, type Fact } from "./shared";
+import { CitedText, Reveal, RedactionBars, STAMP_META, factMapFrom, hashCode, PlainSummary, FactList, ShareButton, type Fact } from "./shared";
 import ChallengeThread from "./ChallengeThread";
 import { downloadCaseFilePDF } from "@/lib/pdf/CaseFilePDF";
 import type { NodeOutputs, Verdict } from "@/components/graph/pipeline";
@@ -13,8 +13,10 @@ type Props = {
   finalDecision: Verdict | null;
 };
 
-export default function CaseFile({ companyName, ticker, nodeOutputs, finalDecision }: Props) {
+export default function CaseFile({ companyName, ticker: tickerProp, nodeOutputs, finalDecision }: Props) {
   const [exporting, setExporting] = useState(false);
+  // The server may look up the ticker from the company name, so prefer what it found.
+  const ticker = finalDecision?.ticker || nodeOutputs.dataCollector?.ticker || tickerProp || undefined;
   const factSheet: Fact[] = nodeOutputs.factExtractor?.factSheet ?? [];
   const factMap = factMapFrom(factSheet);
 
@@ -35,6 +37,7 @@ export default function CaseFile({ companyName, ticker, nodeOutputs, finalDecisi
         decision: finalDecision.decision,
         confidence: finalDecision.confidence,
         thesis: finalDecision.thesis,
+        plainSummary: finalDecision.plainSummary,
         bullCase: bullText ?? "",
         bearCase: bearText ?? "",
         riskFlags: riskFlags ?? [],
@@ -60,9 +63,11 @@ export default function CaseFile({ companyName, ticker, nodeOutputs, finalDecisi
           </p>
           <p className="font-case" style={{ fontSize: 22, fontWeight: 500, margin: "4px 0 0", color: "var(--ledger-text)" }}>
             {companyName}
+            {ticker ? ` (${ticker})` : ""}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
+          {finalDecision && <ShareButton id={finalDecision.id} />}
           {finalDecision && (
             <button
               onClick={handleExport}
@@ -93,9 +98,19 @@ export default function CaseFile({ companyName, ticker, nodeOutputs, finalDecisi
         </div>
       </div>
 
+      {finalDecision && (
+        <Reveal show={true}>
+          <PlainSummary
+            decision={finalDecision.decision}
+            confidence={finalDecision.confidence}
+            summary={finalDecision.plainSummary}
+          />
+        </Reveal>
+      )}
+
       <div style={{ marginBottom: 20 }}>
         <p className="font-mono-data" style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--ledger-invest)", marginBottom: 8 }}>
-          Bull case
+          Bull case: reasons to invest
         </p>
         {bullText ? (
           <Reveal show={!!bullText}>
@@ -110,7 +125,7 @@ export default function CaseFile({ companyName, ticker, nodeOutputs, finalDecisi
 
       <div style={{ marginBottom: 20 }}>
         <p className="font-mono-data" style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--ledger-pass)", marginBottom: 8 }}>
-          Bear case
+          Bear case: reasons to be cautious
         </p>
         {bearText ? (
           <Reveal show={!!bearText}>
@@ -185,14 +200,7 @@ export default function CaseFile({ companyName, ticker, nodeOutputs, finalDecisi
             <summary className="font-mono-data" style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--ledger-text-muted)", cursor: "pointer" }}>
               Fact sheet ({factSheet.length} verified facts)
             </summary>
-            <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 10 }}>
-              {factSheet.map((f) => (
-                <div key={f.id} style={{ fontSize: 12, color: "var(--ledger-text-muted)", display: "flex", gap: 8 }}>
-                  <span className="font-mono-data" style={{ color: "var(--ledger-text)", flexShrink: 0 }}>[{f.id}]</span>
-                  <span>{f.statement} <span style={{ opacity: 0.7 }}>({f.source})</span></span>
-                </div>
-              ))}
-            </div>
+            <FactList factSheet={factSheet} />
           </details>
         </Reveal>
       )}
