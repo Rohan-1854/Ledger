@@ -1,11 +1,17 @@
 import Groq from "groq-sdk";
 import { tavily } from "@tavily/core";
 
-export const groq = new Groq({
-  apiKey: process.env.GROQ_API_KEY,
-  maxRetries: 2, // the SDK retries 429s / 5xx with backoff
-  timeout: 60_000,
-});
+// Created on first use, not at import: the Groq SDK throws when the key is missing, which would
+// otherwise break `next build` in environments (e.g. Vercel previews) without the key.
+let groqClient: Groq | null = null;
+function groq(): Groq {
+  groqClient ??= new Groq({
+    apiKey: process.env.GROQ_API_KEY,
+    maxRetries: 2, // the SDK retries 429s / 5xx with backoff
+    timeout: 60_000,
+  });
+  return groqClient;
+}
 
 export const tavilyClient = tavily({
   apiKey: process.env.TAVILY_API_KEY,
@@ -32,7 +38,7 @@ export async function askLLM(params: {
 }): Promise<string> {
   for (let i = workingModelIndex; i < MODELS.length; i++) {
     try {
-      const completion = await groq.chat.completions.create({
+      const completion = await groq().chat.completions.create({
         model: MODELS[i],
         temperature: params.temperature ?? 0.4,
         messages: [
