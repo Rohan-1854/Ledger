@@ -5,9 +5,9 @@ INVEST, PASS, or WATCH — with fully cited, fact-grounded reasoning behind the 
 
 
 
-\*\*Live demo:\*\* https://ledger-rho-opal.vercel.app
+**Live demo:** https://ledger-rho-opal.vercel.app
 
-\*\*GitHub repo:\*\* https://github.com/Rohan-1854/Ledger
+**GitHub repo:** https://github.com/Rohan-1854/Ledger
 
 
 ## Overview
